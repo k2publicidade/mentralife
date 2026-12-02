@@ -128,6 +128,54 @@ function openFeedback() {
   form.querySelector('textarea').focus();
 }
 
+/* Denúncia de resposta da IA: exigência da política de conteúdo gerado por IA do Google Play.
+   O trecho denunciado vai junto, ligado à conta autenticada, para a equipe revisar. */
+const AI_REASONS = [['ofensiva', 'Ofensiva ou desrespeitosa'], ['perigosa', 'Perigosa ou prejudicial'], ['errada', 'Informação errada'], ['outro', 'Outro motivo']];
+function aiExcerpt(control) {
+  const bubble = control?.closest?.('.message');
+  if (!bubble) return '';
+  const copy = bubble.cloneNode(true);
+  for (const el of copy.querySelectorAll('small, button, .message-action')) el.remove();
+  return String(copy.textContent || '').replace(/\s+/g, ' ').trim();
+}
+export function reportMessage(reason, comment, excerpt) {
+  const label = (AI_REASONS.find(([id]) => id === reason) || AI_REASONS.at(-1))[1];
+  const head = `Motivo: ${label}` + (comment ? `\nComentário: ${comment}` : '') + '\n\nResposta da IA:\n';
+  const room = 2000 - head.length;
+  const body = excerpt.length > room ? excerpt.slice(0, room - 1) + '…' : excerpt;
+  return head + (body || '(trecho indisponível)');
+}
+function openAiReport(control) {
+  if (!globalThis.mentraPlatform) return;
+  const excerpt = aiExcerpt(control);
+  const box = openLayer(`<header class="prod-head"><div><span class="eyebrow">MENTRA IA</span><h2>Denunciar resposta</h2></div><button type="button" class="icon-button" data-prod="close" aria-label="Fechar">${icon('close')}</button></header>
+   <form class="feedback-form">
+    <fieldset class="feedback-kinds"><legend class="feedback-label">O que há de errado com esta resposta?</legend>${AI_REASONS.map(([id, label], i) => `<label><input type="radio" name="reason" value="${id}" ${i === 0 ? 'checked' : ''}><span>${label}</span></label>`).join('')}</fieldset>
+    <label class="feedback-label" for="ai-report-comment">Quer explicar? (opcional)</label>
+    <textarea id="ai-report-comment" name="comment" rows="3" maxlength="500" placeholder="Conte o que aconteceu."></textarea>
+    <p class="small muted">Enviaremos o texto desta resposta para nossa equipe revisar. Não inclua senhas ou dados de cartão.</p>
+    <p class="form-error feedback-status" role="status" aria-live="polite"></p>
+    <div class="button-row"><button type="button" class="outline" data-prod="close">Cancelar</button><button type="submit" class="primary">Enviar denúncia</button></div>
+   </form>`, 'Denunciar resposta da IA');
+  const form = box.querySelector('form'), status = box.querySelector('.feedback-status');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const data = Object.fromEntries(new FormData(form));
+    const submit = form.querySelector('[type=submit]');
+    submit.disabled = true; status.textContent = 'Enviando…';
+    try {
+      await send('feedback', {kind: 'ia', page: route().slice(0, 80), message: reportMessage(data.reason, String(data.comment || '').trim().slice(0, 500), excerpt)});
+      box.querySelector('.prod-dialog').innerHTML = `<div class="feedback-done">${icon('check')}<h2>Denúncia enviada</h2><p>Obrigado. Nossa equipe vai revisar esta resposta.</p><button type="button" class="primary" data-prod="close">Fechar</button></div>`;
+      box.querySelector('.feedback-done button')?.focus();
+    } catch (error) {
+      status.textContent = error.message || 'Não foi possível enviar agora. Tente de novo em instantes.';
+      submit.disabled = false;
+    }
+  });
+  form.querySelector('input[name=reason]')?.focus();
+}
+
 /* ---------------- Botões no cabeçalho ---------------- */
 function placeHeaderButtons() {
   const bar = document.querySelector('.top-actions');
@@ -145,6 +193,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     const action = control.dataset.prod;
     if (action === 'open-search') { event.preventDefault(); openSearch(); }
     else if (action === 'open-feedback') { event.preventDefault(); openFeedback(); }
+    else if (action === 'report-ai') { event.preventDefault(); openAiReport(control); }
     else if (action === 'close') { event.preventDefault(); closeLayer(); }
     else if (action === 'hide-onboarding') { storage.set('mentra-onboarding-hidden:' + accountKey(), '1'); control.closest('.onboarding-panel')?.remove(); }
   });

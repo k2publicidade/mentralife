@@ -22,7 +22,7 @@ const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
 
 async function password(value,salt){const key=await crypto.subtle.importKey('raw',enc.encode(value),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(salt),iterations:100000,hash:'SHA-256'},key,256));}
 const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...headers}});
-const FEEDBACK_KINDS=['sugestao','problema','elogio'],FEEDBACK_STATUS=['novo','lido','resolvido'];
+const FEEDBACK_KINDS=['sugestao','problema','elogio','ia'],FEEDBACK_STATUS=['novo','lido','resolvido'];
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 async function body(req){let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await limitedBytes(req,6000000));}catch(error){if(error.status===413)fail('Conteúdo muito grande.',413);fail('JSON inválido.');}try{const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))fail('JSON inválido.');return value;}catch{fail('JSON inválido.');}}
 const cookie=(token,req,age=604800)=>`mentra_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${new URL(req.url).protocol==='https:'?'; Secure':''}`;
