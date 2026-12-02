@@ -3,7 +3,7 @@
 import {api, send} from './platform.mjs';
 import {escapeHtml as esc} from './core.mjs';
 
-const KIND = {sugestao: 'Sugestão', problema: 'Problema', elogio: 'Elogio'};
+const KIND = {sugestao: 'Sugestão', problema: 'Problema', elogio: 'Elogio', ia: 'Resposta da IA denunciada'};
 const STATUS = {novo: 'Novo', lido: 'Lido', resolvido: 'Resolvido'};
 const date = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
 let filter = 'novo', section = null, busy = false;

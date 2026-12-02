@@ -66,3 +66,17 @@ test('deleting an account removes its feedback (cascade)', async () => {
     assert.equal(c.DB.sql.prepare('SELECT COUNT(*) AS n FROM feedback').get().n, 0);
   } finally { c.DB.sql.close(); }
 });
+
+test('AI answers can be reported from the app (Google Play AI-generated content policy)', async () => {
+  const c = await environment(), [ana, , chefe] = c.users;
+  try {
+    const {reportMessage} = await import('../dist/productivity.mjs');
+    const message = reportMessage('ofensiva', 'Achei desrespeitoso.', 'x'.repeat(5000));
+    assert.ok(message.length <= 2000 && message.startsWith('Motivo: Ofensiva ou desrespeitosa\nComentário: Achei desrespeitoso.'));
+    const sent = await c.call('feedback', {method: 'POST', cookie: ana.cookie, data: {kind: 'ia', page: 'conversar', message}});
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.equal(c.DB.sql.prepare('SELECT kind FROM feedback WHERE id=?').get(sent.body.id).kind, 'ia');
+    const inbox = await c.call('admin/feedback', {cookie: chefe.cookie});
+    assert.equal(inbox.body.items[0].kind, 'ia');
+  } finally { c.DB.sql.close(); }
+});

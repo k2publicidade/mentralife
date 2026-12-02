@@ -6,3 +6,4 @@
 .admin-feedback-kind.is-problema{background:#fbe9e4;color:#a2412c}
 .admin-feedback-kind.is-elogio{background:#f7efda;color:#8a6a1f}
 .admin-feedback-section .button-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.admin-feedback-kind.is-ia{background:#ece6f5;color:#5b3f8c}
