@@ -4,6 +4,8 @@ Um único número de WhatsApp atende todas as contas. Cada pessoa conversa com a
 
 > **Mudança em 19/11/2026:** o dono decidiu rodar o WhatsApp no **Hermes Agent, em uma VPS Windows**, com o DeepSeek conversando lá e os dados continuando nas contas da Mentra. O kit e o passo a passo estão em `hermes-vps/LEIA-ME.md`. O backend ganhou os eventos `gate`, `context`, `act`, `log` e `read` (leitura de foto ou PDF por OCR, `server/vision.mjs`) no mesmo endpoint assinado (`server/whatsapp-gateway.mjs`, seção "Agente externo"). O gateway Baileys descrito abaixo continua no projeto como alternativa, mas não deve rodar junto com o Hermes.
 
+> **API oficial:** a conversa também funciona pela Cloud API da Meta, sem VPS nem QR Code. Veja `docs/WHATSAPP-API-OFICIAL.md`. Com `WHATSAPP_CLOUD_CHAT` em `on`, o app passa a mostrar o número oficial.
+
 ## Como funciona
 
 ```

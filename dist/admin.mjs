@@ -157,6 +157,12 @@ async function renderGateway(){
  const el=root.querySelector('#wa-gateway-body');if(!el)return;
  const line=(ok,label,text)=>`<p style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><span class="am-pill ${ok?'ok':'warn'}">${label}</span><span>${text}</span></p>`;
  if(!g)el.innerHTML='<p class="am-small am-muted">Não foi possível consultar o WhatsApp agora. Nova tentativa em instantes.</p>';
+ else if(g.cloud){
+  const c=g.cloud,m=c.month,ok=!c.problems.length,reasons={monitor_parado:'a verificação automática ainda não rodou ou parou',meta_recusou:'a Meta recusou o acesso',numero_bloqueado:'o número está bloqueado para enviar',sem_resposta:'há mensagens sem resposta há mais de 10 minutos',falhas_na_ultima_hora:'houve falhas na última hora',envio_recusado:'a Meta recusou respostas por falta de acesso, registro ou pagamento'};
+  el.innerHTML=line(ok,ok?'API oficial ativa':'Precisa de atenção',c.number?`Número <b>+${esc(c.number)}</b>`:'Número ainda não confirmado pela Meta')
+   +(ok?'':`<p class="am-small" role="alert">${c.problems.map(p=>{const i=p.indexOf(':'),code=i<0?p:p.slice(0,i);return esc((reasons[code]||code)+(i<0?'':` (${p.slice(i+1)})`));}).join('; ')}.</p>`)
+   +`<p class="am-small am-muted">${plural(g.links,'conta conversa','contas conversam')} com a Mentra por este número. Neste mês: ${plural(m.answered,'resposta enviada','respostas enviadas')}, ${plural(m.billed,'informada','informadas')} como cobrável pela Meta, ${plural(m.waiting,'na fila','na fila')} e ${plural(m.failed,'falha','falhas')}.${m.categories.length?` Categorias informadas pela Meta: ${esc(m.categories.map(x=>`${x.category} (${x.total})`).join(', '))}.`:''}</p>`;
+ }
  else if(!g.configured)el.innerHTML=line(false,'Aguardando configuração','O segredo do gateway ainda não foi cadastrado no servidor.');
  else if(g.state==='open')el.innerHTML=line(true,'Conectado',`Número <b>+${esc(g.number||'')}</b>`)+`<p class="am-small am-muted">${plural(g.links,'conta conversa','contas conversam')} com a Mentra por este número. Cada pessoa é atendida somente com os dados da própria conta.</p><button type="button" class="am-btn danger sm" id="wa-gateway-logout" ${g.pendingCommand?'disabled':''}>${g.pendingCommand?'Desconectando…':'Desconectar e trocar número'}</button>`;
  else if(g.qr)el.innerHTML=line(false,'Aguardando leitura','Leia o QR Code com o celular da Mentra.')+`<img src="${esc(g.qr)}" width="240" height="240" alt="QR Code para conectar o WhatsApp da Mentra" style="display:block;margin:6px auto 12px;border-radius:12px;background:#fff;padding:8px"><p class="am-small am-muted">No celular: WhatsApp › Configurações › Dispositivos conectados › Conectar dispositivo. O código se renova sozinho.</p>`;
@@ -164,7 +170,7 @@ async function renderGateway(){
  else el.innerHTML=line(false,'Gateway desligado','O serviço que mantém o WhatsApp conectado não está respondendo.')+'<p class="am-small am-muted">Ligue o gateway no servidor. O QR Code aparece aqui assim que ele iniciar.</p>';
  const out=el.querySelector('#wa-gateway-logout');
  if(out)out.onclick=async()=>{if(!confirm('Desconectar o WhatsApp da Mentra? As pessoas deixam de ser atendidas até um novo QR Code ser lido.'))return;setBusy(out,true);try{await send('admin/whatsapp',{action:'logout'});}catch(error){alert(error.message);}void renderGateway();};
- gatewayTimer=setTimeout(renderGateway,g?.state==='open'&&!g.pendingCommand?30000:4000);
+ gatewayTimer=setTimeout(renderGateway,g?.cloud||g?.state==='open'&&!g.pendingCommand?30000:4000);
 }
 
 /* ---------- Cérebro da Mentra (orientações de resposta) ---------- */

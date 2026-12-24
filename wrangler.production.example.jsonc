@@ -30,7 +30,9 @@
   "vars": {
     "DEEPSEEK_MODEL": "deepseek-flash",
     "SIX7PAY_ESTABLISHMENT": "440627",
-    "SIX7PAY_CHECKOUT": "off"
+    "SIX7PAY_CHECKOUT": "off",
+    "WHATSAPP_CLOUD_CHAT": "off",
+    "WHATSAPP_GRAPH_VERSION": "v26.0"
   },
   "observability": {
     "enabled": true,

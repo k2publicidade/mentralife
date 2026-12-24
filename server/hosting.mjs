@@ -22,8 +22,8 @@ export async function hostedRequest(request,env){
  let origin;try{origin=httpsOrigin(env.PUBLIC_ORIGIN);}catch{throw unavailable();}
  if(!/^[a-f0-9]{64}$/.test(env.VERCEL_ORIGIN_SECRET||''))throw unavailable();
  const url=new URL(request.url);
- // Meta and the WhatsApp gateway call these signed endpoints directly; the health endpoint contains no private data.
- if(url.pathname==='/api/health'||url.pathname==='/api/whatsapp/webhook'||url.pathname==='/api/whatsapp/gateway')return request;
+ // Meta and the WhatsApp gateway call these signed endpoints directly; the health endpoints contain no private data.
+ if(url.pathname==='/api/health'||url.pathname==='/api/whatsapp/health'||url.pathname==='/api/whatsapp/webhook'||url.pathname==='/api/whatsapp/gateway')return request;
  if(!url.pathname.startsWith('/api/'))return request;
  const supplied=request.headers.get('x-mentra-origin-secret')||'';
  if(supplied.length!==64||!await sameSecret(supplied,env.VERCEL_ORIGIN_SECRET))throw Object.assign(Error('Acesso ao backend não autorizado.'),{status:403});

@@ -19,7 +19,7 @@ export async function recordConsent(db,userId,kind,granted){
  * reenvie a cópia antiga sem revisão.
  */
 export async function eraseAccountData(db,userId,currentSessionHash=null){
- const byUser=['user_state_chunks','user_states','integration_inbox','audio_requests','reminder_jobs','reminder_settings','ai_requests','feedback','push_subscriptions','native_push_devices','calendar_connections','calendar_oauth','whatsapp_links','whatsapp_link_codes'];
+ const byUser=['user_state_chunks','user_states','integration_inbox','audio_requests','reminder_jobs','reminder_settings','ai_requests','feedback','push_subscriptions','native_push_devices','calendar_connections','calendar_oauth','whatsapp_links','whatsapp_link_codes','whatsapp_jobs'];
  await db.batch([
   ...byUser.map(table=>db.prepare(`DELETE FROM ${table} WHERE user_id=?`).bind(userId)),
   db.prepare('DELETE FROM document_shares WHERE owner_id=?').bind(userId),

@@ -11,11 +11,15 @@ import {loadGuidance,guidancePrompt} from './brain.mjs';
 import {reconcileReminders} from './push.mjs';
 import {dateInZone,validTimeZone} from '../dist/time.mjs';
 import {readUpload} from '../dist/uploads.mjs';
+import {cloudSummary} from './whatsapp-cloud.mjs';
 import {readMedia,mediaKind,fromBase64,READ_LIMIT} from './vision.mjs';
 
 export const gatewayConfigured=env=>/^[a-f0-9]{64}$/.test(env.WHATSAPP_GATEWAY_SECRET||'');
 const SETTINGS_KEY='whatsapp_gateway',ONLINE_WINDOW=150000,QR_WINDOW=90000,FRESH_WINDOW=600000;
 const validId=v=>typeof v==='string'&&/^\d{7,20}$/.test(v);
+// Identificador que a Meta envia para quem usa nome de usuário no WhatsApp (o telefone pode não vir).
+export const validUserId=v=>typeof v==='string'&&/^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(v);
+const validSender=v=>validId(v)||validUserId(v);
 
 async function verify(raw,timestamp,header,secret){
  if(!/^\d{13}$/.test(timestamp||'')||Math.abs(Date.now()-Number(timestamp))>300000||!/^sha256=[a-f0-9]{64}$/.test(header||''))return false;
@@ -37,10 +41,12 @@ export function whatsappText(text){
  return String(text).replace(/\r/g,'').replace(/^#{1,6}\s+(.+)$/gm,'*$1*').replace(/\*\*(.+?)\*\*/g,'*$1*').replace(/__(.+?)__/g,'_$1_').replace(/^(\s*)[-*]\s+/gm,'$1• ').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'$1: $2').replace(/\n{3,}/g,'\n\n').trim().slice(0,4000);
 }
 
+const linkedMessage=name=>`Tudo certo, ${String(name).split(/\s+/)[0]}! Seu WhatsApp está conectado à sua Mentra. 💚\n\nAgora é só conversar comigo por aqui: posso consultar sua agenda, tarefas e finanças e registrar o que você me contar, por texto ou áudio.\n\nPara desconectar, envie PARAR.`;
+
 // Evita responder em sequência a números desconhecidos: no máximo um aviso por dia.
-async function oncePerDay(db,kind,phone){
+async function oncePerDay(db,kind,phone,retrying=false){
  const day=Math.floor(Date.now()/86400000),row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(`wa_${kind}:${await digest(phone)}:${day}`,(day+1)*86400000).first();
- return row.count===1;
+ return row.count<=(retrying?2:1);
 }
 
 async function writeState(db,userId,data,revision){
@@ -68,57 +74,89 @@ async function appendConversation(db,user,requestId,question,answer){
  return false;
 }
 
-async function converse(env,user,messageId,text,plans,options){
- const requestId='wa_'+(await digest(messageId)).slice(0,40);let reply;
+async function converse(env,user,messageId,text,plans,{attachment,attachmentKey,label,timeoutMs,...options}={}){
+ const requestId='wa_'+(await digest(messageId)).slice(0,40),shown=label||text;let reply;
  for(let attempt=0;;attempt++){
   const personal=await readState(env.DB,user.id);
   const history=(personal.data?.messages||[]).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.text==='string'&&m.text.trim()&&m.requestId!==requestId).slice(-12).map(m=>({role:m.role,content:m.text.slice(0,4000)}));
-  try{reply=await chat(env,user,{messages:[...history,{role:'user',content:text}],requestId,revision:personal.revision},plans,{...options,channel:'whatsapp',fingerprintLast:true});break;}
+  try{reply=await chat(env,user,{messages:[...history,{role:'user',content:text}],requestId,revision:personal.revision,...(attachment?{attachment}:{})},plans,{...(options.fetcher?{fetcher:options.fetcher}:{}),timeoutMs:timeoutMs?.(),attachmentKey,channel:'whatsapp',fingerprintLast:true});break;}
   catch(error){if(error.status===409&&attempt<2&&/atualizad|mudou/i.test(error.message))continue;throw error;}
  }
- if(!reply.actions?.length&&!await appendConversation(env.DB,user,requestId,text,reply.text))console.error('whatsapp_history_deferred');
+ if(!reply.actions?.length&&!await appendConversation(env.DB,user,requestId,shown,reply.text))console.error('whatsapp_history_deferred');
  return reply.text;
 }
 
-async function handleMessage(env,m,plans,options){
- const db=env.DB,ids=[...new Set([m.from,m.alt].filter(validId))];
- if(typeof m.id!=='string'||!m.id||m.id.length>300||!validId(m.from))problem('Mensagem inválida.');
- const sentAt=Number(m.timestamp);if(!Number.isFinite(sentAt)||sentAt<Date.now()-FRESH_WINDOW||sentAt>Date.now()+300000)return null;
- const text=typeof m.text==='string'?m.text.trim():'',marks=ids.map(()=>'?').join(','),site=env.SITE_URL||'https://mentralife.com.br';
+// Resultado já gravado para esta mensagem: uma nova tentativa não baixa o arquivo nem chama a IA outra vez.
+async function savedAnswer(db,user,m,text){
+ const requestId='wa_'+(await digest(m.id)).slice(0,40),row=await db.prepare('SELECT result FROM ai_requests WHERE user_id=? AND request_id=?').bind(user.id,requestId).first();
+ if(!row?.result)return null;
+ const result=JSON.parse(row.result),shown=m.kind==='audio'?'🎤 Áudio enviado pelo WhatsApp':m.kind==='text'?text:(text+'\n📎 '+(m.filename||'arquivo enviado pelo WhatsApp')).trim();
+ if(!result.actions?.length)await appendConversation(db,user,requestId,shown,result.text);
+ return whatsappText(result.text);
+}
+
+/**
+ * Trata uma mensagem recebida e devolve o texto da resposta, ou null quando não há o que responder.
+ * Opções da API oficial (server/whatsapp-cloud.mjs): freshWindow (idade máxima), retryable (lança as falhas
+ * passageiras para a fila tentar de novo; repetir é seguro), timeoutMs (tempo restante) e onAdmitted (conta
+ * reconhecida; devolver false encerra sem responder).
+ */
+export async function handleMessage(env,m,plans,options={}){
+ const db=env.DB,ids=[...new Set([m.from,m.alt].filter(validSender))],userId=ids.find(validUserId)||null,{retryable}=options;
+ if(typeof m.id!=='string'||!m.id||m.id.length>300||!validSender(m.from))problem('Mensagem inválida.');
+ const sentAt=Number(m.timestamp);if(!Number.isFinite(sentAt)||sentAt<Date.now()-(options.freshWindow||FRESH_WINDOW)||sentAt>Date.now()+300000)return null;
+ const text=typeof m.text==='string'?m.text.trim():'',marks=ids.map(()=>'?').join(','),byIdentity=`user_id IN(SELECT user_id FROM whatsapp_identities WHERE wa_user_id IN(${marks}))`,anyOf=`(phone IN(${marks}) OR ${byIdentity})`,
+  // Telefone igual com identificador da Meta diferente é outra pessoa: a operadora repassou o número.
+  mine=`(phone IN(${marks}) AND NOT EXISTS(SELECT 1 FROM whatsapp_identities i WHERE i.user_id=whatsapp_links.user_id AND i.wa_user_id<>?) OR ${byIdentity})`,mineArgs=[...ids,userId,...ids],site=env.SITE_URL||'https://mentralife.com.br';
  const stop=/^(PARAR|SAIR|STOP)$/i.test(text),code=text.match(/^VINCULAR\s+([a-f0-9]{32})$/i)?.[1];
  if(stop||code){
-  const first=await db.prepare('INSERT OR IGNORE INTO whatsapp_control_receipts VALUES(?,?,?)').bind(await digest('gw:'+m.id),'gateway',Date.now()).run();
-  if(!first.meta.changes)return null;
+  // Na API oficial a própria fila já impede repetição; o recibo aqui perderia o comando numa nova tentativa.
+  if(!retryable){const first=await db.prepare('INSERT OR IGNORE INTO whatsapp_control_receipts VALUES(?,?,?)').bind(await digest('gw:'+m.id),'gateway',Date.now()).run();if(!first.meta.changes)return null;}
   if(stop){
-   const now=Date.now(),matches=(await db.prepare(`SELECT DISTINCT user_id FROM whatsapp_links WHERE phone IN(${marks})`).bind(...ids).all()).results;if(matches.length!==1)return null;const linked=matches[0];
-   await db.batch([db.prepare('DELETE FROM whatsapp_links WHERE user_id=?').bind(linked.user_id),db.prepare('DELETE FROM whatsapp_link_codes WHERE user_id=?').bind(linked.user_id),db.prepare("UPDATE integration_inbox SET payload='{}',status='discarded',error=NULL,lease_until=0,updated_at=? WHERE user_id=? AND status IN('pending','processing','ready','failed')").bind(now,linked.user_id)]);
+   const now=Date.now(),matches=(await db.prepare(`SELECT DISTINCT user_id FROM whatsapp_links WHERE ${anyOf} AND linked_at<?`).bind(...ids,...ids,retryable?sentAt+1000:Number.MAX_SAFE_INTEGER).all()).results;if(!retryable&&matches.length!==1)return null;
+   for(const linked of matches)await db.batch([db.prepare('DELETE FROM whatsapp_links WHERE user_id=?').bind(linked.user_id),db.prepare('DELETE FROM whatsapp_link_codes WHERE user_id=?').bind(linked.user_id),db.prepare("UPDATE integration_inbox SET payload='{}',status='discarded',error=NULL,lease_until=0,updated_at=? WHERE user_id=? AND status IN('pending','processing','ready','failed')").bind(now,linked.user_id)]);
    return 'Pronto. Este número foi desconectado da sua Mentra. Para conectar de novo, abra o aplicativo em Conexões e lembretes.';
   }
   const now=Date.now(),hashed=await digest(code.toLowerCase()),pending=await db.prepare('SELECT c.user_id,u.name FROM whatsapp_link_codes c JOIN users u ON u.id=c.user_id WHERE c.code_hash=? AND c.expires_at>?').bind(hashed,now).first();
+  if(!pending&&retryable){
+   // Tentativa anterior já conectou, mas parou antes de confirmar.
+   const done=await db.prepare(`SELECT u.name FROM users u JOIN whatsapp_links ON whatsapp_links.user_id=u.id WHERE ${mine} AND linked_at>=?`).bind(...mineArgs,sentAt).first();
+   if(done)return linkedMessage(done.name);
+  }
   if(!pending)return 'Este código é inválido ou já expirou. Gere um novo no aplicativo, em Conexões e lembretes, e envie novamente.';
   if(!await activeAccount(db,pending.user_id))return 'Sua assinatura precisa estar ativa para conectar o WhatsApp à Mentra.';
   if(!await aiConsented(db,pending.user_id))return 'Para conversar com a Mentra pelo WhatsApp, autorize primeiro a Mentra IA no app, em Meu espaço → Privacidade.';
-  const takenRows=(await db.prepare(`SELECT DISTINCT user_id FROM whatsapp_links WHERE phone IN(${marks})`).bind(...ids).all()).results;
+  const takenRows=(await db.prepare(`SELECT DISTINCT user_id FROM whatsapp_links WHERE ${mine}`).bind(...mineArgs).all()).results;
   if(takenRows.some(r=>r.user_id!==pending.user_id))return 'Este número já está conectado a outra conta. Envie PARAR para desconectá-lo antes de usar um novo código.';
-  await db.batch([db.prepare('DELETE FROM whatsapp_links WHERE user_id=?').bind(pending.user_id),db.prepare('INSERT INTO whatsapp_links(user_id,phone,linked_at) VALUES(?,?,?)').bind(pending.user_id,m.from,now),db.prepare('DELETE FROM whatsapp_link_codes WHERE user_id=?').bind(pending.user_id),db.prepare("UPDATE integration_inbox SET payload='{}',status='discarded',error=NULL,lease_until=0,updated_at=? WHERE user_id=? AND status IN('pending','processing','ready','failed')").bind(now,pending.user_id)]);
-  return `Tudo certo, ${String(pending.name).split(/\s+/)[0]}! Seu WhatsApp está conectado à sua Mentra. 💚\n\nAgora é só conversar comigo por aqui: posso consultar sua agenda, tarefas e finanças e registrar o que você me contar, por texto ou áudio.\n\nPara desconectar, envie PARAR.`;
+  await db.batch([db.prepare(`DELETE FROM whatsapp_links WHERE user_id=? OR phone IN(${marks})`).bind(pending.user_id,...ids),db.prepare('INSERT INTO whatsapp_links(user_id,phone,linked_at) VALUES(?,?,?)').bind(pending.user_id,m.from,now),...(userId?[db.prepare('INSERT INTO whatsapp_identities(user_id,wa_user_id) VALUES(?,?)').bind(pending.user_id,userId)]:[]),db.prepare('DELETE FROM whatsapp_link_codes WHERE user_id=?').bind(pending.user_id),db.prepare("UPDATE integration_inbox SET payload='{}',status='discarded',error=NULL,lease_until=0,updated_at=? WHERE user_id=? AND status IN('pending','processing','ready','failed')").bind(now,pending.user_id)]);
+  return linkedMessage(pending.name);
  }
- const matchedUsers=(await db.prepare(`SELECT DISTINCT u.id,u.email,u.name,u.role FROM whatsapp_links l JOIN users u ON u.id=l.user_id WHERE l.phone IN(${marks})`).bind(...ids).all()).results;
+ const matchedUsers=(await db.prepare(`SELECT DISTINCT u.id,u.email,u.name,u.role FROM users u WHERE u.id IN(SELECT user_id FROM whatsapp_links WHERE ${mine})`).bind(...mineArgs).all()).results;
  const user=matchedUsers.length===1?matchedUsers[0]:null;
- if(!user)return await oncePerDay(db,'unknown',m.from)?`Olá! Eu sou a Mentra. 💚\n\nPara conversar comigo por aqui, conecte este número à sua conta: abra ${site}, entre na sua conta e toque em Conectar meu WhatsApp na tela inicial.`:null;
- if(!await aiConsented(db,user.id))return await oncePerDay(db,'ai_consent',m.from)?`Para conversar com a Mentra por aqui, autorize a Mentra IA no app, em Meu espaço → Privacidade (${site}).`:null;
- if(!await activeAccount(db,user.id))return await oncePerDay(db,'inactive',m.from)?`Sua assinatura da Mentra não está ativa no momento. Assim que ela for ativada, voltamos a conversar por aqui. Veja seu plano em ${site}.`:null;
- if(options?.admitOnly)return {user};
- let question=text;
+ if(!user)return await oncePerDay(db,'unknown',m.from,options.retrying)?`Olá! Eu sou a Mentra. 💚\n\nPara conversar comigo por aqui, conecte este número à sua conta: abra ${site}, entre na sua conta e toque em Conectar meu WhatsApp na tela inicial.`:null;
+ if(!await aiConsented(db,user.id))return await oncePerDay(db,'ai_consent',m.from,options.retrying)?`Para conversar com a Mentra por aqui, autorize a Mentra IA no app, em Meu espaço → Privacidade (${site}).`:null;
+ if(!await activeAccount(db,user.id))return await oncePerDay(db,'inactive',m.from,options.retrying)?`Sua assinatura da Mentra não está ativa no momento. Assim que ela for ativada, voltamos a conversar por aqui. Veja seu plano em ${site}.`:null;
+ if(options.admitOnly)return {user};
+ if(userId&&userId!==m.from)await db.prepare('INSERT OR IGNORE INTO whatsapp_identities(user_id,wa_user_id) VALUES(?,?)').bind(user.id,userId).run();
+ if(options.onAdmitted&&!await options.onAdmitted(user))return null;
+ const transient=error=>retryable&&(!error.status||[409,502,503].includes(error.status)||error.status===429&&/ocupada/.test(error.message));
+ if(retryable){const answered=await savedAnswer(db,user,m,text);if(answered)return answered;}
+ let question=text,extra={};
  if(m.kind==='audio'){
-  if(typeof m.audio!=='string'||!m.audio||m.audio.length>AUDIO_LIMIT*1.4)return 'Não consegui ouvir este áudio. Envie um áudio de até 2 MB ou escreva sua mensagem.';
-  let bytes;try{bytes=Uint8Array.from(atob(m.audio),c=>c.charCodeAt(0));}catch{return 'Não consegui ouvir este áudio. Tente enviar novamente ou escreva sua mensagem.';}
-  try{question=(await transcribeAudio(env,user.id,bytes,m.mime||'audio/ogg')).text;}catch(error){return error.status===503?'Ainda não consigo ouvir áudios por aqui. Pode me escrever?':error.status?error.message:'Não consegui ouvir este áudio. Pode me escrever?';}
- }else if(m.kind!=='text')return 'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
+  let bytes;
+  if(m.load){try{bytes=await m.load(AUDIO_LIMIT);}catch(error){if(error.status===413)return 'Este áudio passa de 2 MB. Envie um áudio mais curto ou escreva sua mensagem.';throw error;}}
+  else if(typeof m.audio!=='string'||!m.audio||m.audio.length>AUDIO_LIMIT*1.4)return 'Não consegui ouvir este áudio. Envie um áudio de até 2 MB ou escreva sua mensagem.';
+  else try{bytes=Uint8Array.from(atob(m.audio),c=>c.charCodeAt(0));}catch{return 'Não consegui ouvir este áudio. Tente enviar novamente ou escreva sua mensagem.';}
+  try{question=(await transcribeAudio(env,user.id,bytes,m.mime||'audio/ogg',options.timeoutMs?{timeoutMs:options.timeoutMs()}:{})).text;}catch(error){if(env.AI&&transient(error))throw error;return error.status===503?'Ainda não consigo ouvir áudios por aqui. Pode me escrever?':error.status?error.message:'Não consegui ouvir este áudio. Pode me escrever?';}
+ }else if(m.load&&['image','document'].includes(m.kind)){
+  let file;try{file=await fileAttachment(env,user,await m.load(READ_LIMIT),m.filename);}
+  catch(error){if(transient(error))throw error;return error.status===413?'Este arquivo passa de 2 MB. Envie uma foto ou um PDF menor.':error.message;}
+  question=text||'Enviei este arquivo para você cadastrar.';extra={attachment:file.attachment,attachmentKey:file.key,label:(text+'\n📎 '+file.name).trim()};
+ }else if(m.kind!=='text')return m.load?'Por aqui eu entendo texto, áudios, fotos e PDFs. Pode me enviar de uma dessas formas?':'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
  if(!question)return null;
  if(question.length>4000)return 'Sua mensagem ficou longa demais para eu processar de uma vez. Pode dividir em partes menores?';
- try{return whatsappText(await converse(env,user,m.id,question,plans,options));}
- catch(error){if(error.status===409)return null;if(error.status)return error.message;throw error;}
+ try{return whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra}));}
+ catch(error){if(transient(error))throw error;if(error.status===409)return null;if(error.status)return error.message;throw error;}
 }
 
 // ---- Agente externo (Hermes) ----
@@ -149,14 +187,29 @@ async function agentContext(env,b,plans){
  return {context:full,brief:head+'\nOs dados desta conta não foram anexados por serem extensos: chame a ferramenta consultar_mentra antes de responder sobre agenda, tarefas ou finanças.',name:first};
 }
 
-const READS_PER_DAY=60;
+const READS_PER_DAY=60,STORE_LIMIT=500*1024,VISION_LIMIT=1150*1024;
+async function countRead(db,userId){
+ const day=Math.floor(Date.now()/86400000),row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(`wa_read:${userId}:${day}`,(day+1)*86400000).first();
+ return row.count<=READS_PER_DAY;
+}
+const READS_MESSAGE=`Limite de ${READS_PER_DAY} leituras de arquivo por dia atingido. Tente amanhã ou digite as informações.`;
+const toBase64=bytes=>{let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);};
+
+// Foto ou PDF recebido pela API oficial, no mesmo formato do anexo do chat do aplicativo (server/attachments.mjs).
+async function fileAttachment(env,user,bytes,filename){
+ const kind=mediaKind(bytes);if(!kind)problem('Só consigo ler foto (JPEG ou PNG) ou PDF. Pode enviar em um desses formatos?',415);
+ if(!await countRead(env.DB,user.id))problem(READS_MESSAGE,429);
+ const pdf=kind.ext==='pdf',name=(String(filename||'').replace(/\.[a-z0-9]{1,5}$/i,'').trim()||(pdf?'documento-whatsapp':'foto-whatsapp'))+'.'+kind.ext;
+ const store=bytes.length<=STORE_LIMIT&&kind.ext!=='webp',seen=!pdf&&bytes.length<=VISION_LIMIT;
+ const text=seen?'':(await readMedia(env,bytes)).text;
+ return {name,key:await digest(bytes),attachment:{name,kind:pdf?'pdf':'foto',...(store?{data:toBase64(bytes)}:{tooLarge:true}),...(seen&&!store?{images:[toBase64(bytes)]}:{}),...(text?{text}:{})}};
+}
 // Lê (OCR) a foto ou o PDF que a pessoa enviou. Só devolve texto: nada é gravado aqui.
 async function agentRead(env,b){
  const db=env.DB,user=await linkedUser(db,b);if(!user)return {error:NOT_LINKED};
  const bytes=typeof b.data==='string'&&b.data.length<=Math.ceil(READ_LIMIT/3)*4+4?fromBase64(b.data):null;
  if(!bytes)return {error:'Arquivo inválido ou acima de 2 MB.'};
- const day=Math.floor(Date.now()/86400000),row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(`wa_read:${user.id}:${day}`,(day+1)*86400000).first();
- if(row.count>READS_PER_DAY)return {error:`Limite de ${READS_PER_DAY} leituras de arquivo por dia atingido. Tente amanhã ou digite as informações.`};
+ if(!await countRead(db,user.id))return {error:READS_MESSAGE};
  try{const result=await readMedia(env,bytes);return {text:result.text,mime:result.mime};}
  catch(error){if(error.status)return {error:error.message};console.error('media_read_failed');return {error:'Não consegui ler este arquivo agora.'};}
 }
@@ -226,7 +279,7 @@ export async function gatewayAdminRoutes(req,env,user){
  const path=new URL(req.url).pathname;if(path!=='/api/admin/whatsapp')return null;
  if(user.role!=='admin')problem('Acesso restrito.',403);
  const status=await gatewayStatus(env.DB),links=(await env.DB.prepare('SELECT COUNT(*) AS total FROM whatsapp_links').first()).total;
- if(req.method==='GET'){const {command,...view}=status;return response({configured:gatewayConfigured(env),...view,pendingCommand:command,links});}
+ if(req.method==='GET'){const {command,...view}=status;return response({configured:gatewayConfigured(env),...view,pendingCommand:command,links,cloud:await cloudSummary(env)});}
  if(req.method==='POST'){
   const b=await integrationBody(req);
   if(b?.action!=='logout')problem('Ação inválida.');if(!status.online)problem('O gateway está desligado. Ligue o serviço antes de trocar o número.',409);
