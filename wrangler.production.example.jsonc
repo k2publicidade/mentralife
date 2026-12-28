@@ -32,6 +32,7 @@
     "SIX7PAY_ESTABLISHMENT": "440627",
     "SIX7PAY_CHECKOUT": "off",
     "WHATSAPP_CLOUD_CHAT": "off",
+    "AI_EDIT_ACTIONS": "off",
     "WHATSAPP_GRAPH_VERSION": "v26.0"
   },
   "observability": {

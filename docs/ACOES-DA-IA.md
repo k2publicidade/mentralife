@@ -12,6 +12,24 @@ Cada pedido tem um requestId com recibo persistente em ai_requests. Repetir o me
 
 O caminho de mentoria dos planos, que não envia requestId, continua oferecendo orientação sem executar ações. A captura do WhatsApp continua com seu fluxo de revisão. Não há execução de exclusões, alteração de registros existentes, saúde, pagamentos bancários, cartão de crédito, parcelamento, transferências ou envios externos pelas novas ferramentas.
 
+## Corrigir e apagar (`AI_EDIT_ACTIONS`)
+
+Com `AI_EDIT_ACTIONS` em `on`, o chat e o WhatsApp também corrigem e apagam o que já existe, sem pedir confirmação, e respondem dizendo o que mudou. Em `off`, que é o padrão, nada muda. Código em `server/ai-edits.mjs`; vale para o chat do aplicativo e para o WhatsApp pela API oficial ou pelo gateway. O agente Hermes não usa estas ferramentas.
+
+| Registro | Corrigir | Apagar |
+| --- | --- | --- |
+| Tarefa | nome, categoria, prazo, concluir e reabrir | definitivo |
+| Compromisso | nome, data, horário e duração, só na data escolhida | fica cancelado e pode ser restaurado |
+| Lançamento | todos os campos; transferência não | definitivo |
+| Conta a pagar ou a receber | nome, valor, vencimento e categoria, se não houver pagamento | fica cancelada, se não houver pagamento |
+| Documento | não | vai para a lixeira, só se foi guardado na conversa recente |
+
+- **Escolha do registro:** a IA recebe até 15 registros de cada tipo, com referências curtas que só valem naquele pedido. Primeiro vêm os que a conversa acabou de criar, depois os que combinam com o texto. Fora da lista, a ação é recusada.
+- **Sem lixeira:** lançamento e tarefa apagados não voltam. A resposta traz nome, valor, data e conta, para a pessoa poder registrar de novo.
+- **Tudo ou nada:** se uma ação do pedido falhar, nenhuma é gravada.
+
+**Antes de ligar:** os Termos de Uso (`dist/legal.mjs`) dizem que a IA não edita nem exclui registros. O texto precisa ser atualizado e publicado antes, com nova `termsVersion` e o prazo de aviso previsto. Depois, testar com a IA real, inclusive pedidos ambíguos: os testes automáticos simulam a escolha da IA.
+
 ## Publicar
 
 1. Executar npm test, npm run check e npm run build.
