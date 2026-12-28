@@ -1,10 +1,11 @@
 // Gera as páginas públicas termos.html, privacidade.html e excluir-conta.html a partir de dist/legal.mjs.
+// Também grava a linha de identificação da empresa no rodapé das outras páginas que abrem sem login.
 // Uso: node scripts/legal-pages.mjs        (grava os arquivos)
 //      node scripts/legal-pages.mjs --check (falha se os arquivos estiverem desatualizados)
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {COMPANY,LEGAL,LEGAL_LINKS,termsSections,privacySections,deletionSections,sectionsMarkup,legalLinksMarkup} from '../dist/legal.mjs';
+import {LEGAL,LEGAL_LINKS,termsSections,privacySections,deletionSections,sectionsMarkup,legalLinksMarkup,companyFooterMarkup,COMPANY_LINE} from '../dist/legal.mjs';
 import {DEFAULT_PLANS} from '../server/catalog.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -15,7 +16,7 @@ function page({title,description,heading,lead,body,script=''}){
 <body class="legal-page"><header class="legal-header"><a class="legal-brand" href="/"><img src="/assets/mentra-logo-256.webp" width="40" height="40" alt="">Mentra Life</a>${legalLinksMarkup()}</header>
 <main class="legal-main" id="conteudo"><p class="eyebrow">DOCUMENTO LEGAL</p><h1>${heading}</h1><p class="legal-lead">${lead}</p>
 ${body}
-</main><footer class="legal-footer">${legalLinksMarkup()}<p>${COMPANY.legalName?COMPANY.legalName.replace(/[<>&]/g,''):'Mentra Life'}${COMPANY.cnpj?' · CNPJ '+COMPANY.cnpj:''}</p></footer>${script}</body></html>
+</main><footer class="legal-footer">${legalLinksMarkup()}<p>${COMPANY_LINE}</p></footer>${script}</body></html>
 `;
 }
 
@@ -30,10 +31,23 @@ export function legalPages(){
  };
 }
 
+// Páginas escritas à mão que também abrem sem login: só o rodapé com a linha da empresa é gerado.
+export const COMPANY_LINE_PAGES=['dist/index.html','dist/admin.html','dist/share.html','dist/calendar-callback.html','dist/offline.html'];
+export function withCompanyLine(html,file='página'){
+ const slot=/<footer class="company-line">[\s\S]*?<\/footer>/g;
+ if((html.match(slot)||[]).length!==1)throw Error(file+' precisa ter exatamente um <footer class="company-line">.');
+ return html.replace(slot,()=>companyFooterMarkup());
+}
+
 function main(){
  const check=process.argv.includes('--check');let stale=[];
  for(const [file,content] of Object.entries(legalPages())){
   const path=resolve(root,file),current=existsSync(path)?readFileSync(path,'utf8').replace(/\r\n/g,'\n'):null;
+  if(current===content)continue;
+  if(check)stale.push(file);else writeFileSync(path,content);
+ }
+ for(const file of COMPANY_LINE_PAGES){
+  const path=resolve(root,file),current=readFileSync(path,'utf8'),content=withCompanyLine(current,file);
   if(current===content)continue;
   if(check)stale.push(file);else writeFileSync(path,content);
  }
