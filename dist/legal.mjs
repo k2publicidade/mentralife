@@ -8,7 +8,7 @@ export const COMPANY = {
  tradeName: 'Mentra Life', // Nome fantasia / marca
  cnpj: '68.825.713/0001-28',
  address: 'Rua Carlos Machado, 152, Lote 18, LTM 41784, Quadra 8, Barra Olímpica, Rio de Janeiro/RJ, CEP 22775-042',
- email: 'contato@mentralife.com.br',
+ email: 'contato@mentralife.com',
  phone: '',                // Opcional. Telefone ou WhatsApp de atendimento
  supportHours: 'todos os dias, 24 horas (atendimento automatizado)',
  site: 'https://mentralife.com.br',

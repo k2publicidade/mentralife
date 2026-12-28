@@ -22,7 +22,7 @@ As páginas públicas são geradas com `node scripts/legal-pages.mjs`:
 
 `COMPANY` traz os dados do cartão CNPJ da Nexo Entretenimento e Eventos Culturais Ltda (68.825.713/0001-28), que oferece a Mentra Life.
 
-- **Atendimento:** pelo e-mail contato@mentralife.com.br, todos os dias, 24 horas, de forma automatizada.
+- **Atendimento:** pelo e-mail contato@mentralife.com, todos os dias, 24 horas, de forma automatizada.
 - **Telefone:** não é publicado. O Decreto 7.962/2013 exige endereço físico e eletrônico, e o telefone do cartão CNPJ é do contador.
 - **Encarregado:** não há um nomeado. O canal do titular é o mesmo e-mail, com base na dispensa para microempresas (Resolução CD/ANPD nº 2/2022).
 
@@ -87,7 +87,7 @@ Os testes estão em `tests/legal.test.mjs`.
 
 - Confirmar com o advogado se a empresa pode ficar sem encarregado nomeado. A dispensa da microempresa não vale para tratamento de alto risco, e o app trata dados de saúde com IA.
 - O CNAE do CNPJ é de produção musical e eventos. Confirme com o contador a inclusão de um CNAE de software ou serviço digital para vender assinaturas e emitir notas.
-- Confirmar que contato@mentralife.com.br recebe mensagens e responde automaticamente, como os Termos prometem.
+- Confirmar que contato@mentralife.com recebe mensagens e responde automaticamente, como os Termos prometem.
 - Revisão jurídica dos textos.
 - Confirmar ou ajustar os parâmetros em `LEGAL`:
   - idade mínima de 18 anos;
