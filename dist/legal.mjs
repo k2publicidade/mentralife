@@ -57,6 +57,14 @@ export function companyMarkup({company=COMPANY,heading='Quem oferece o serviço'
   `</dl></section>`;
 }
 
+/**
+ * Linha de identificação que fica no HTML servido de todas as páginas que abrem sem login.
+ * Precisa existir sem JavaScript, para quem confere a empresa pelo site (verificação na Meta).
+ * scripts/legal-pages.mjs grava esta linha nas páginas; não edite o texto direto no HTML.
+ */
+export const COMPANY_LINE='Mentra Life é operada por NEXO ENTRETENIMENTO E EVENTOS CULTURAIS LTDA, CNPJ 68.825.713/0001-28. Contato: contato@mentralife.com';
+export function companyFooterMarkup(){return `<footer class="company-line"><p>${esc(COMPANY_LINE)}</p></footer>`;}
+
 export function legalLinksMarkup(){return `<nav class="legal-links" aria-label="Documentos legais"><a href="${LEGAL_LINKS.terms}">Termos de Uso</a><a href="${LEGAL_LINKS.privacy}">Aviso de Privacidade</a><a href="${LEGAL_LINKS.deletion}">Excluir conta</a></nav>`;}
 
 /** Resumo exibido antes do pagamento (Decreto nº 7.962/2013, art. 4º, I). */

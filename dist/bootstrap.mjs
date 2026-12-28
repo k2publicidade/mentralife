@@ -12,6 +12,8 @@ import {cardPayload,maskCardInput} from './card-ui.mjs';
 try{
  const platform=await startPlatform();
  if(platform){
+  // A linha da empresa é das telas sem login; dentro da conta, os dados ficam em Meu espaço → Sobre e contato.
+  document.querySelector('.company-line')?.remove();
   platform.data=accountState(platform.data,platform.user);window.mentraPlatform=platform;void globalThis.mentraNativeCalendar?.resume().catch(()=>{});void globalThis.mentraNativePush?.resume().catch(()=>{});setTimeZone(platform.data.profile.timeZone||'');
   let store;try{store=await openDraftStore();}catch{store=memoryDraftStore();}
   let syncUI;

@@ -112,3 +112,7 @@
 .message-answer > * + *{margin-top:.7em}
 .message-answer ul,.message-answer ol{padding-inline-start:1.4em;margin-bottom:0}
 .message-answer li + li{margin-top:.3em}
+/* Identificação da empresa nas páginas que abrem sem login (texto em dist/legal.mjs). */
+.company-line{max-width:860px;margin:0 auto;padding:18px 20px calc(24px + env(safe-area-inset-bottom));color:var(--muted);font-family:var(--sans);font-size:13px;line-height:1.6;text-align:center;overflow-wrap:anywhere}
+.company-line p{margin:0}
+#app:empty{min-height:100vh}
