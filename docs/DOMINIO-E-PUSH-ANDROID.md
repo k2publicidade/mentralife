@@ -30,4 +30,4 @@ Fonte dos valores: API autenticada Vercel, configuração do domínio no projeto
 7. Saia da tela do site e bloqueie a tela sem forçar a parada do Chrome nas configurações do Android. Observe se o aviso genérico aparece e se tocar nele abre a Mentra.
 8. Registre no chat se chegou, o horário aproximado e o modelo/versão do Android/Chrome. Depois será testado se concluir a tarefa ou desligar os avisos impede novas entregas.
 
-As chaves VAPID, o cron e o contato `mailto:contato@mentralife.com.br` já estão configurados. Aceite do serviço push não comprova apresentação no aparelho. O teste com tela bloqueada, silêncio e cancelamento continua pendente até observar o Android.
+As chaves VAPID, o cron e o contato `mailto:contato@mentralife.com` já estão configurados. Aceite do serviço push não comprova apresentação no aparelho. O teste com tela bloqueada, silêncio e cancelamento continua pendente até observar o Android.
