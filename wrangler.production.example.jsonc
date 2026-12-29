@@ -29,7 +29,6 @@
   },
   "vars": {
     "DEEPSEEK_MODEL": "deepseek-flash",
-    "DEEPSEEK_THINKING": "low",
     "SIX7PAY_ESTABLISHMENT": "440627",
     "SIX7PAY_CHECKOUT": "off",
     "WHATSAPP_CLOUD_CHAT": "off",

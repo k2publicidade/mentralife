@@ -10,4 +10,3 @@ export async function aiConsented(db,userId){return Boolean((await db.prepare('S
 export async function activeAccount(db,userId){const s=await db.prepare('SELECT status,current_period_end FROM subscriptions WHERE user_id=?').bind(userId).first();return s?.status==='active'&&(!s.current_period_end||s.current_period_end>Date.now());}
 export const randomCode=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
 export async function integrationBody(req){let b;try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await limitedBytes(req,20000)));}catch(e){if(e.status)throw e;problem('JSON inválido.');}if(!b||typeof b!=='object'||Array.isArray(b))problem('JSON inválido.');return b;}
-export const toBase64=bytes=>{let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);};

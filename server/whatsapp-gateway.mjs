@@ -1,6 +1,6 @@
 // Ponte entre o gateway de WhatsApp (sessão por QR Code, fora da Cloudflare) e a Mentra IA.
 // O gateway só transporta mensagens: identidade, assinatura, contexto, ações e cota ficam aqui.
-import {activeAccount,aiConsented,digest,enc,integrationBody,limitedBytes,problem,response,toBase64} from './integration-utils.mjs';
+import {activeAccount,aiConsented,digest,enc,integrationBody,limitedBytes,problem,response} from './integration-utils.mjs';
 import {readState} from './state.mjs';
 import {chat} from './chat.mjs';
 import {transcribeAudio,AUDIO_LIMIT} from './audio.mjs';
@@ -195,6 +195,7 @@ async function countRead(db,userId){
  return row.count<=READS_PER_DAY;
 }
 const READS_MESSAGE=`Limite de ${READS_PER_DAY} leituras de arquivo por dia atingido. Tente amanhã ou digite as informações.`;
+const toBase64=bytes=>{let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);};
 
 // Foto ou PDF recebido pela API oficial, no mesmo formato do anexo do chat do aplicativo (server/attachments.mjs).
 async function fileAttachment(env,user,bytes,filename){
