@@ -76,7 +76,7 @@ test('gateway: assinatura inativa, limite do plano, tipo não suportado e áudio
  const wav=new Uint8Array(48);wav.set(new TextEncoder().encode('RIFF'),0);wav.set(new TextEncoder().encode('WAVE'),8);const audio=Buffer.from(wav).toString('base64');
  assert.match((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,/não consigo ouvir áudios/);
  c.env.AI={run:async()=>({text:'Quanto gastei este mês?'})};
- assert.equal((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,'ok');assert.equal(ai.calls.at(-1).messages.at(-1).content,'Quanto gastei este mês?');
+ assert.equal((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,'🎤 Ouvi: “Quanto gastei este mês?”\n\nok');assert.equal(ai.calls.at(-1).messages.at(-1).content,'Quanto gastei este mês?');
  c.DB.sql.prepare('UPDATE ai_usage SET requests=1000000 WHERE user_id=?').run(a.id);assert.match((await c.message('5511911111111','mais uma')).body.reply,/Limite mensal/);
  c.DB.sql.prepare("UPDATE subscriptions SET status='pending' WHERE user_id=?").run(a.id);
  assert.match((await c.message('5511911111111','Oi')).body.reply,/não está ativa/);assert.equal((await c.message('5511911111111','Oi')).body.reply,null);

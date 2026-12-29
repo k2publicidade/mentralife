@@ -155,7 +155,9 @@ export async function handleMessage(env,m,plans,options={}){
  }else if(m.kind!=='text')return m.load?'Por aqui eu entendo texto, áudios, fotos e PDFs. Pode me enviar de uma dessas formas?':'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
  if(!question)return null;
  if(question.length>4000)return 'Sua mensagem ficou longa demais para eu processar de uma vez. Pode dividir em partes menores?';
- try{return whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra}));}
+ // Áudio: devolve o que foi ouvido, para a pessoa notar na hora um valor ou nome trocado.
+ const heard=m.kind==='audio'?`🎤 Ouvi: “${question.length>200?question.slice(0,199).trimEnd()+'…':question}”\n\n`:'';
+ try{return whatsappText(heard+await converse(env,user,m.id,question,plans,{...options,...extra}));}
  catch(error){if(transient(error))throw error;if(error.status===409)return null;if(error.status)return error.message;throw error;}
 }
 
