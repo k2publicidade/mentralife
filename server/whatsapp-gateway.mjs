@@ -1,6 +1,6 @@
 // Ponte entre o gateway de WhatsApp (sessão por QR Code, fora da Cloudflare) e a Mentra IA.
 // O gateway só transporta mensagens: identidade, assinatura, contexto, ações e cota ficam aqui.
-import {activeAccount,aiConsented,digest,enc,integrationBody,limitedBytes,problem,response} from './integration-utils.mjs';
+import {activeAccount,aiConsented,digest,enc,integrationBody,limitedBytes,problem,response,toBase64} from './integration-utils.mjs';
 import {readState} from './state.mjs';
 import {chat} from './chat.mjs';
 import {transcribeAudio,AUDIO_LIMIT} from './audio.mjs';
@@ -155,7 +155,9 @@ export async function handleMessage(env,m,plans,options={}){
  }else if(m.kind!=='text')return m.load?'Por aqui eu entendo texto, áudios, fotos e PDFs. Pode me enviar de uma dessas formas?':'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
  if(!question)return null;
  if(question.length>4000)return 'Sua mensagem ficou longa demais para eu processar de uma vez. Pode dividir em partes menores?';
- try{return whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra}));}
+ // Áudio: devolve o que foi ouvido, para a pessoa notar na hora um valor ou nome trocado.
+ const heard=m.kind==='audio'?`🎤 Ouvi: “${question.length>200?question.slice(0,199).trimEnd()+'…':question}”\n\n`:'';
+ try{return whatsappText(heard+await converse(env,user,m.id,question,plans,{...options,...extra}));}
  catch(error){if(transient(error))throw error;if(error.status===409)return null;if(error.status)return error.message;throw error;}
 }
 
@@ -193,7 +195,6 @@ async function countRead(db,userId){
  return row.count<=READS_PER_DAY;
 }
 const READS_MESSAGE=`Limite de ${READS_PER_DAY} leituras de arquivo por dia atingido. Tente amanhã ou digite as informações.`;
-const toBase64=bytes=>{let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);};
 
 // Foto ou PDF recebido pela API oficial, no mesmo formato do anexo do chat do aplicativo (server/attachments.mjs).
 async function fileAttachment(env,user,bytes,filename){

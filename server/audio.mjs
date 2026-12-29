@@ -1,6 +1,13 @@
-import {activeAccount,aiConsented,AI_CONSENT_MESSAGE,digest,limitedBytes,problem,response} from './integration-utils.mjs';
+import {activeAccount,aiConsented,AI_CONSENT_MESSAGE,digest,limitedBytes,problem,response,toBase64} from './integration-utils.mjs';
 export const AUDIO_LIMIT=2*1024*1024;
 let activeTranscriptions=0;
+// Sem o idioma, o modelo adivinha a língua e erra números e nomes de bancos. O contexto só ajuda na grafia.
+const SPEECH={language:'pt',initial_prompt:'Mensagem de voz em português do Brasil sobre gastos, contas, tarefas e compromissos. Pix, boleto, cartão, conta Itaú, Nubank, Bradesco, Santander, Caixa, Banco do Brasil, Inter.'};
+async function runSpeech(ai,bytes){
+ try{return await ai.run('@cf/openai/whisper-large-v3-turbo',{audio:toBase64(bytes),task:'transcribe',...SPEECH});}
+ // Reserva: o modelo anterior aceita os mesmos formatos e evita deixar a pessoa sem resposta.
+ catch(error){console.error('audio_turbo_failed',String(error?.message||error).slice(0,200));return ai.run('@cf/openai/whisper',{audio:Array.from(bytes)});}
+}
 export function audioFormat(bytes,mime){let type=String(mime).split(';')[0].trim().toLowerCase();type=({'audio/x-m4a':'audio/mp4','audio/mp3':'audio/mpeg','audio/wave':'audio/wav','audio/vnd.wave':'audio/wav'})[type]||type;const ascii=(a,b)=>String.fromCharCode(...bytes.slice(a,b));const signatures={'audio/wav':ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE','audio/x-wav':ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE','audio/ogg':ascii(0,4)==='OggS','audio/webm':bytes[0]===0x1a&&bytes[1]===0x45&&bytes[2]===0xdf&&bytes[3]===0xa3,'audio/mpeg':ascii(0,3)==='ID3'||bytes[0]===255&&(bytes[1]&0xe0)===0xe0,'audio/mp4':ascii(4,8)==='ftyp','audio/aac':bytes[0]===255&&(bytes[1]&0xf6)===0xf0};if(!signatures[type]||!bytes.length||bytes.length>AUDIO_LIMIT)problem('Envie WAV, OGG, WebM, MP3, M4A ou AAC válidos, com até 2 MB.');return type;}
 export async function transcribeAudio(env,userId,bytes,mime,{timeoutMs=60000}={}){
  audioFormat(bytes,mime);
@@ -25,7 +32,7 @@ export async function transcribeAudio(env,userId,bytes,mime,{timeoutMs=60000}={}
    await env.DB.prepare("UPDATE audio_requests SET status='failed',attempts=attempts-1,lease_until=0,claim_token=NULL WHERE user_id=? AND audio_hash=? AND claim_token=?").bind(userId,hash,token).run();claim=null;
    problem('Limite de 20 áudios distintos por dia UTC atingido. Tente novamente no próximo dia UTC.',429);
   }throw error;}
-  inference=Promise.resolve().then(()=>env.AI.run('@cf/openai/whisper',{audio:Array.from(bytes)}));
+  inference=Promise.resolve().then(()=>runSpeech(env.AI,bytes));
   // A timed-out binding may still be running; keep its capacity slot until it settles.
   inference.then(release,release);
   const result=await Promise.race([inference,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('audio_timeout')),timeoutMs);})]);

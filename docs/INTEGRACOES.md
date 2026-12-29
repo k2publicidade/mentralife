@@ -20,7 +20,7 @@ O Worker possui os conectores e as filas reais. A versão local sem credenciais 
 ### Transcrição de áudio
 
 - `/api/audio/transcribe`: autenticação, origem, assinatura ativa e consentimento na interface; recebe WAV, OGG, WebM, MP3, M4A/AAC, conferindo tipo e assinatura binária. Até 2 MB por arquivo.
-- Integração nativa `env.AI.run('@cf/openai/whisper', {audio: [...]})`, sem usar chave do DeepSeek nem outra chave OpenAI.
+- Integração nativa com `@cf/openai/whisper-large-v3-turbo` (áudio em base64, idioma `pt`). Se esse modelo falhar, a mesma chamada usa `@cf/openai/whisper` e registra `audio_turbo_failed` no log. Sem usar chave do DeepSeek nem outra chave OpenAI.
 - Até vinte áudios distintos por conta/dia UTC, com reserva atômica da cota. Hash por conta permite reutilizar transcrições já prontas sem nova inferência. Lease evita processamento concorrente do mesmo áudio; há até três tentativas efetivas, reserva diária distinta por hash/dia no SQL e limite de duas inferências em andamento por isolate para limitar alocação de arrays grandes. Encontrar o serviço ocupado ou a cota cheia não consome tentativa. Um arquivo recusado por cota pode ser enviado no dia seguinte; retentativa de falha em outro dia reserva cota nesse novo dia. Cache pronto não consome outra inferência. Respostas antigas não sobrescrevem nova reserva; timeout mantém a capacidade ocupada enquanto a inferência subjacente ainda está em execução.
 - Falha, indisponibilidade, vazio e timeout não criam lançamento nem uma transcrição fictícia. O arquivo original não é persistido pelo aplicativo; somente resultado e hash ficam disponíveis no processamento por até trinta dias. O provedor tem suas próprias condições de tratamento de dados, a aprovar pelo operador.
 - A transcrição exige revisão. Texto pode conter erros; data/valor/horário ainda passam pela revisão da captura. Não há gravação de microfone nesta versão: a entrada é por arquivo ou áudio recebido no WhatsApp.
@@ -66,7 +66,7 @@ O cron remove resultados de áudio, pendências/recibos e jobs antigos após tri
 
 - [Webhook do SDK oficial WhatsApp (referência arquivada)](https://github.com/WhatsApp/WhatsApp-Nodejs-SDK/blob/main/website/docs/api-reference/webhooks/start.md) — desafio e HMAC. A documentação Meta atual retornou 429 nesta consulta; aprovação comercial e condições atuais devem ser conferidas no painel do proprietário.
 - [Coleção oficial Meta — retrieve media URL](https://www.postman.com/meta/whatsapp-business-platform/request/ptjyi84/retrieve-media-url).
-- [Cloudflare Workers AI — Whisper](https://developers.cloudflare.com/workers-ai/models/whisper/).
+- [Cloudflare Workers AI — Whisper large v3 turbo](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/).
 - [Webcrypto Web Push — biblioteca e protocolo](https://github.com/block65/webcrypto-web-push/blob/master/packages/web-push/README.md).
 
 O desenvolvimento/testes usa Node.js 24. A compilação do Worker não depende de node:sqlite; esse módulo aparece apenas nos adaptadores de teste.

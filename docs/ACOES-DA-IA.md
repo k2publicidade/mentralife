@@ -12,6 +12,18 @@ Cada pedido tem um requestId com recibo persistente em ai_requests. Repetir o me
 
 O caminho de mentoria dos planos, que não envia requestId, continua oferecendo orientação sem executar ações. A captura do WhatsApp continua com seu fluxo de revisão. Não há execução de exclusões, alteração de registros existentes, saúde, pagamentos bancários, cartão de crédito, parcelamento, transferências ou envios externos pelas novas ferramentas.
 
+## Raciocínio antes de responder (`DEEPSEEK_THINKING`)
+
+`DEEPSEEK_THINKING` em `low`, `high` ou `max` faz o `deepseek-flash` raciocinar antes de responder, no chat e no WhatsApp. Qualquer outro valor, ou a variável ausente, mantém o modo anterior. O recomendado é `low`: mais acerto, com pouca demora.
+
+- Com ferramentas, a API exige o `reasoning_content` de toda resposta anterior da conversa, e a Mentra não o guarda. Por isso o histórico vai em uma única mensagem de texto.
+- Se a DeepSeek recusar o raciocínio ou a resposta for cortada no limite, a mesma mensagem é refeita no modo simples e o log registra `ai_thinking_fallback`. Não gasta outra mensagem da cota.
+- Mensagens com foto ou PDF e a leitura de arquivos continuam sem raciocínio.
+- O raciocínio não é gravado nem mostrado.
+- `deepseek-v4-pro` não é indicado aqui: não lê imagem, é mais lento e, sem raciocínio, ficou abaixo do flash atual nos testes da [Artificial Analysis](https://artificialanalysis.ai/models/comparisons/deepseek-v4-1-flash-vs-deepseek-v4-pro) (consulta em 29/12/2026).
+
+Quando a mensagem chega em áudio pelo WhatsApp, a resposta começa com o que foi ouvido.
+
 ## Corrigir e apagar (`AI_EDIT_ACTIONS`)
 
 Com `AI_EDIT_ACTIONS` em `on`, o chat e o WhatsApp também corrigem e apagam o que já existe, sem pedir confirmação, e respondem dizendo o que mudou. Em `off`, que é o padrão, nada muda. Código em `server/ai-edits.mjs`; vale para o chat do aplicativo e para o WhatsApp pela API oficial ou pelo gateway. O agente Hermes não usa estas ferramentas.

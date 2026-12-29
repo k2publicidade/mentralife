@@ -84,7 +84,7 @@ function shown(state,field,value){
 }
 // Tudo o que foi apagado vai escrito na resposta: lançamento e tarefa não têm lixeira.
 function describe(state,collection,item){
- if(collection==='records')return `${item.title}, ${money(item.cents)}, ${item.type==='transfer'?'transferência':item.type==='income'?'receita':'despesa'} de ${brDate(item.date)}${item.accountId?`, na conta “${shown(state,'accountId',item.accountId)}”`:''}`;
+ if(collection==='records')return `${item.title}, ${money(item.cents)}, ${item.type==='transfer'?'transferência':item.type==='income'?'receita':'despesa'} de ${brDate(item.date)}${item.accountId&&!state.accounts.find(a=>a.id===item.accountId)?.unassigned?`, na conta “${shown(state,'accountId',item.accountId)}”`:''}`;
  if(collection==='events')return `${item.title}, ${brDate(item.date)} às ${item.time}`;
  if(collection==='obligations')return `${item.title}, ${money(item.cents)}, vencimento em ${brDate(item.dueDate)}`;
  return item.title+(collection==='tasks'&&item.dueDate?`, prazo ${brDate(item.dueDate)}`:'');
