@@ -18,6 +18,8 @@ As páginas públicas são geradas com `node scripts/legal-pages.mjs`:
 | [`dist/privacidade.html`](../dist/privacidade.html) | `/privacidade` |
 | [`dist/excluir-conta.html`](../dist/excluir-conta.html) | `/excluir-conta` |
 
+O mesmo comando grava a linha `COMPANY_LINE` (quem opera a Mentra Life, CNPJ e contato) no rodapé de todas as páginas que abrem sem login, inclusive `index.html`, `admin.html`, `share.html`, `calendar-callback.html` e `offline.html`. O texto fica no HTML servido, sem depender de JavaScript, para quem confere a empresa pelo site.
+
 `npm run check`, `npm run build:vercel` e o teste `tests/legal.test.mjs` falham se as páginas estiverem desatualizadas.
 
 `COMPANY` traz os dados do cartão CNPJ da Nexo Entretenimento e Eventos Culturais Ltda (68.825.713/0001-28), que oferece a Mentra Life.
