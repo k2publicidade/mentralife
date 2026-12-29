@@ -44,3 +44,23 @@
 .card-plan input[type="radio"],.card-form .legal-accept input[type="checkbox"]{width:20px;height:20px;min-height:0;min-width:20px;padding:0;margin:3px 0 0;flex:0 0 20px;box-shadow:none}
 .card-plan>span{flex:1 1 auto;min-width:0}
 @media (max-width:600px){.card-field-cpf,.card-field-phone{grid-column:1/-1}}
+/* Planos em duas ou uma coluna, preço anual e botões de PIX (plan-offers.mjs) */
+.portal .portal-plans.portal-plans-2,.workspace .portal-plans.portal-plans-2,.portal.site main #planos .portal-plans.portal-plans-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.workspace .portal-plans.portal-plans-1{grid-template-columns:minmax(0,560px)}
+.plan-annual{font-size:14px;line-height:1.5;margin:0}
+.portal-plans>.card>.eyebrow{margin:0}
+.plan-buttons{display:grid;gap:10px;width:100%;margin-top:auto}
+.plan-buttons button{width:100%;min-height:48px;white-space:normal}
+.workspace .portal-plans>.card>.plan-price.plan-price,.portal.site .portal-plans>.card>.plan-price.plan-price{min-height:0}
+.workspace .portal-plans>.card>.plan-price.plan-price small,.portal.site .portal-plans>.card>.plan-price.plan-price small{flex-basis:auto}
+.workspace .portal-plans>.plan-selected :is(li,.plan-annual,.eyebrow),.portal.site .portal-plans>.featured .plan-annual{color:#d9e3d5}
+.workspace .portal-plans>.plan-selected .plan-buttons .outline{background:#f4f1e6;border-color:#f4f1e6;color:#173e32}
+/* Aviso de cobrança e sugestão do dia no teste grátis, em Hoje */
+.billing-notice,.trial-guide{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin:0 0 20px}
+.billing-notice>div,.trial-guide>div:first-child{flex:1 1 320px;min-width:0}
+.billing-notice{border:2px solid var(--gold,#d7bd79)}
+.billing-notice h2,.trial-guide h2{margin:0 0 6px;font-size:20px;line-height:1.35}
+.trial-guide h2{font-weight:500}
+.billing-notice p{margin:0;line-height:1.55}
+.trial-guide-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+@media(max-width:760px){.portal .portal-plans.portal-plans-2,.workspace .portal-plans.portal-plans-2,.workspace .portal-plans.portal-plans-1,.portal.site main #planos .portal-plans.portal-plans-2{grid-template-columns:minmax(0,1fr)}}

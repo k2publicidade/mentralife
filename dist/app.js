@@ -16,6 +16,8 @@ import {createVaultUI} from './vault-ui.mjs';
 import {calendarMarkup} from './calendar-ui.mjs';
 import {orderedTasks,setTaskPriority,taskDraft,eventDraft,validCalendarDate,moveMonth,localToday,addDays} from './organizer.mjs';
 import {plansMarkup,accountMarkup,send as platformSend} from './platform.mjs';
+import {billingNoticeMarkup} from './plan-offers.mjs';
+import {trialGuideMarkup} from './trial-guide.mjs';
 import {consentGateMarkup,consentMissing} from './consent-ui.mjs';
 import {emptyHealth} from './health-core.mjs';
 import {initialState,STORAGE_KEY,DEMO_DATE,id,money,escapeHtml as esc,parseMoney,totals,PATHS,makePlan,planProgress,classifyCapture,confirmCapture,scriptReply} from './core.mjs';
@@ -82,6 +84,7 @@ function today(){
   <button class="hero-motion-control" data-action="toggle-hero-motion" aria-pressed="${heroMotionPaused}" aria-label="${heroMotionPaused?'Retomar movimento da Mentra':'Pausar movimento da Mentra'}"><span class="motion-symbol" aria-hidden="true">${heroMotionPaused?'▷':'Ⅱ'}</span> ${heroMotionPaused?'Retomar movimento':'Pausar movimento'}</button>
  </section>
  <nav class="home-action-bar" aria-label="Atalhos principais">${[['edit','Criar recibo','arquivos/documentos/criar'],['lock','Documentos','arquivos/documentos'],['calendar','Agenda','vida/agenda'],['check','Tarefas','vida/tarefas']].map(([i,label,path])=>link(`${icon(i)}<span>${label}</span>${icon('arrow','shortcut-arrow')}`,path,'home-shortcut')).join('')}</nav>
+ ${window.mentraPlatform?billingNoticeMarkup(window.mentraPlatform.billing,{name:window.mentraPlatform.user?.name})+trialGuideMarkup(window.mentraPlatform,state):''}
  ${window.mentraPlatform?`<div id="wa-home-slot">${integrationsUI.homeCard()}</div>`:''}
  ${homePanels(state)}
  <section class="home-day" aria-labelledby="home-day-title"><div class="home-section-heading home-day-heading"><div><span class="eyebrow">${window.mentraPlatform?new Date(operationDate()+'T12:00:00Z').toLocaleDateString('pt-BR',{day:'numeric',month:'long',timeZone:'UTC'}):'14 DE OUTUBRO · DIA DE EXEMPLO'}</span><h2 id="home-day-title">Hoje, no seu ritmo.</h2></div>${link('Abrir Minha Rotina '+icon('arrow'),'vida','text-link')}</div><div class="home-day-grid">

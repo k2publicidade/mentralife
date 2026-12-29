@@ -17,7 +17,12 @@ export const COMPANY = {
 };
 
 export const LEGAL = {
- termsVersion: '2026-11-26.2',
+ // RASCUNHO: o texto dos planos espera a aprovação da Larissa e a revisão de um advogado. Enquanto termsDraft
+ // existir, o build de publicação para. Ao aprovar: acerte termsVersion e termsEffectiveDate, retire termsDraft
+ // e rode node scripts/legal-pages.mjs. A versão nova pede um novo aceite de quem já tem conta.
+ termsDraft: true,
+ termsVersion: '2026-12-29.1',
+ termsEffectiveDate: '[data a definir]',
  privacyVersion: '2026-11-26.3',
  effectiveDate: '26/11/2026',
  minimumAge: 18,
@@ -31,7 +36,11 @@ export const LEGAL = {
  accessLogMonths: 6,         // Marco Civil da Internet, art. 15
  technicalRetentionDays: 30,
  backupRetentionDays: 90,
- trialDays: 30,              // teste grátis com cartão vinculado
+ trialDays: 7,               // teste grátis do Completo com cartão vinculado
+ trialAppReplies: 400,       // respostas da IA no app durante o teste
+ trialWhatsappReplies: 100,  // respostas pelo WhatsApp durante o teste
+ trialNoticeDays: 3,         // aviso antes da primeira cobrança (5º dia do teste)
+ annualNoticeDays: 30,       // aviso antes de renovar um plano anual
  cardVerifyCents: 100,       // verificação do cartão, estornada na hora
  renewalRetryDays: [1, 2, 3] // novas tentativas após recusa na renovação
 };
@@ -69,7 +78,7 @@ export function legalLinksMarkup(){return `<nav class="legal-links" aria-label="
 
 /** Resumo exibido antes do pagamento (Decreto nº 7.962/2013, art. 4º, I). */
 export function checkoutSummaryMarkup(){
- return `<div class="legal-summary"><p><strong>Antes de pagar:</strong> no <strong>PIX</strong>, o pagamento é único, libera os dias do período escolhido e <strong>não renova sozinho</strong>. No <strong>cartão</strong>, a assinatura <strong>renova automaticamente</strong> a cada período, no valor do plano, até você cancelar em Planos ou em Meu espaço; o teste grátis de ${LEGAL.trialDays} dias só cobra no fim do teste. Você pode desistir em até ${LEGAL.withdrawalDays} dias após cada cobrança e receber o valor de volta, em Meu espaço → Desistir da compra.</p></div>`;
+ return `<div class="legal-summary"><p><strong>Antes de pagar:</strong> no <strong>PIX</strong>, o pagamento é único, libera os dias do período escolhido e <strong>não renova sozinho</strong>. No <strong>cartão</strong>, a assinatura <strong>renova automaticamente</strong> a cada período, no valor do plano, até você cancelar em Planos ou em Meu espaço; o teste grátis de ${LEGAL.trialDays} dias só cobra depois do último dia. Você pode desistir em até ${LEGAL.withdrawalDays} dias após cada cobrança e receber o valor de volta, em Meu espaço → Desistir da compra.</p></div>`;
 }
 
 const p=text=>`<p>${text}</p>`;
@@ -79,7 +88,10 @@ const table=(head,rows)=>`<div class="legal-table-wrap"><table><thead><tr>${head
 
 export function termsSections({company=COMPANY,plans=[]}={}){
  const support=`${company.email?`<a href="mailto:${esc(company.email)}">${esc(company.email)}</a>`:''}${company.phone?` ou ${esc(company.phone)}`:''}`;
- const planRows=plans.map(pl=>[esc(pl.name),`${pl.days} dias`,pl.priceCents?brl(pl.priceCents):'—',pl.promoPriceCents?brl(pl.promoPriceCents):'—']);
+ const sale=plans.filter(pl=>pl.onSale&&pl.priceCents),tiers=[...new Set(sale.map(pl=>pl.tier))].map(tier=>({mensal:sale.find(pl=>pl.tier===tier&&pl.cycle==='mensal'),anual:sale.find(pl=>pl.tier===tier&&pl.cycle==='anual'),any:sale.find(pl=>pl.tier===tier)}));
+ const row=(label,value)=>[label,...tiers.map(value)],count=n=>Number(n).toLocaleString('pt-BR');
+ const planRows=[row('Preço mensal (30 dias)',t=>t.mensal?brl(t.mensal.priceCents):'—'),row('Preço anual (365 dias)',t=>t.anual?brl(t.anual.priceCents):'Ainda não disponível'),
+  row('Respostas da IA no aplicativo, por mês',t=>count(t.any.appMonthly)),row('Respostas pelo WhatsApp, por mês',t=>t.any.whatsappMonthly?'Limite mostrado em Planos antes de contratar':'Não inclui')];
  return [
  {id:'empresa',title:'1. Identificação da empresa e atendimento',body:[
   p(`Estes Termos de Uso regulam o uso da Mentra Life (site, aplicativo Android e aplicativo iOS), oferecida pela empresa identificada abaixo. A mesma identificação aparece na tela de planos, antes da contratação, e em Meu espaço → Sobre e contato.`),
@@ -97,7 +109,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
    ['Finanças e saúde e bem-estar (organização pessoal)','Não para consultar a cópia do aparelho. Sim para sincronizar','Não','Não'],
    ['Mentra IA (texto, áudio, fotos e PDFs)','Sim','DeepSeek (respostas e leitura das fotos e PDFs que você anexa), Cloudflare (transcrição de áudio e leitura de PDFs)','Sim'],
    ['Importação do Google Agenda (opcional)','Sim','Google','Não'],
-   ['Conversa pelo WhatsApp (opcional)','Sim','WhatsApp (Meta)','Sim']
+   ['Conversa pelo WhatsApp (opcional)','Sim','WhatsApp (Meta)','Completo ou teste grátis']
   ]),
   p('Sem plano ativo, você continua acessando, editando, exportando e excluindo tudo o que guardou. Só as funções marcadas como dependentes de plano ficam bloqueadas.'),
   p('<strong>Recuperação da conta.</strong> No cadastro, mostramos uma única vez um código pessoal de recuperação. Guarde esse código em local seguro: com ele você define uma nova senha na tela de entrada. Se perder a senha e o código, fale com o atendimento usando o e-mail da conta. Vamos pedir informações para confirmar que a conta é sua e podemos recusar o pedido se não for possível confirmar.')
@@ -111,28 +123,44 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   p('<strong>Google Agenda (opcional).</strong> A integração apenas <em>lê</em> a sua agenda principal. Cada importação mostra uma revisão e só grava o que você confirmar. Para revogar o acesso, use Minha vida → Agenda → Desconectar calendário. Você também pode remover a permissão em <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.'),
   p('A IA pode errar. Confira valores, datas e horários. As respostas não substituem orientação médica, nutricional, psicológica, jurídica ou financeira profissional. Para usar a IA, você precisa dar uma autorização própria, porque o conteúdo é processado por um fornecedor no exterior (veja o Aviso de Privacidade).')
  ]},
- {id:'planos',title:'4. Planos e cobrança',body:[
-  p('Há um único plano, com acesso completo a todas as funções, oferecido em três períodos:'),
-  planRows.length?table(['Período','Duração','Preço regular','1º pagamento (promoção)'],planRows):'',
-  p('Estes são os preços na data desta versão. O preço que vale para você é sempre o exibido na tela de planos antes do pagamento ou da autorização no cartão.'),
+ {id:'planos',title:'4. Planos, limites e cobrança',body:[
+  tiers.length?table(['',...tiers.map(t=>esc(t.any.tierName))],planRows):'',
+  p('Estes são os preços na data desta versão. O preço que vale para você é o exibido na tela de planos antes de você autorizar a cobrança. O plano anual é cobrado de uma só vez.'),
+  p('<strong>Como os limites funcionam</strong>'),
   ul([
-   '<strong>Incluído:</strong> todas as funções da Mentra e até 2.000 mensagens de IA por mês. A contagem recomeça no dia 1 de cada mês. Áudios têm limites técnicos: até 2 minutos por gravação ou 2 MB por arquivo, além de um limite diário de transcrições.',
-   '<strong>Preço promocional:</strong> vale só para quem nunca teve um pagamento confirmado na Mentra, e só no primeiro período contratado. Os pagamentos seguintes custam o preço regular.',
-   '<strong>Periodicidade:</strong> cada pagamento libera 30, 90 ou 365 dias, conforme o período escolhido. Os dias começam a contar na confirmação do pagamento. Se você pagar antes de o acesso acabar, os dias se somam ao fim do acesso atual.',
-   '<strong>Duas formas de pagar:</strong> PIX, que é um pagamento único e <strong>não renova sozinho</strong>; ou cartão de crédito, que <strong>renova automaticamente</strong> a cada período até você cancelar.',
-   `<strong>Teste grátis de ${LEGAL.trialDays} dias:</strong> para contas novas que cadastram um cartão de crédito e autorizam a renovação automática. Um teste por pessoa, por cartão e por CPF. Durante o teste, nada é cobrado. No fim dos ${LEGAL.trialDays} dias, o plano escolhido é cobrado no cartão (com o preço promocional do primeiro período, quando houver) e renova a cada período. Se você cancelar a renovação antes do fim do teste, nada é cobrado e o acesso termina no último dia do teste.`,
-   `<strong>Verificação do cartão:</strong> para confirmar o cartão, cobramos ${brlText(LEGAL.cardVerifyCents)} e estornamos na mesma hora. O estorno pode levar alguns dias para aparecer na fatura, conforme o banco emissor.`,
-   `<strong>Renovação no cartão:</strong> a cobrança é feita no fim de cada período, no valor do plano exibido em Planos, onde também aparecem a data e o valor da próxima cobrança. Se o cartão recusar, tentamos de novo após ${LEGAL.renewalRetryDays.join(', ').replace(/, (\d+)$/,' e $1')} dias e avisamos no app; sem pagamento, o acesso pago fica suspenso até você trocar o cartão ou pagar com PIX.`,
-   '<strong>Dados do cartão:</strong> o número e o código de segurança seguem com criptografia para a Six7Pay e não são guardados pela Mentra. Guardamos apenas o token da Six7Pay, a bandeira, os 4 últimos números, a validade e os dados do titular exigidos para a cobrança (nome, CPF, telefone e endereço).'
+   '<strong>O que conta:</strong> cada resposta que a Mentra dá a uma mensagem sua. Respostas que falham não contam. Lembretes e avisos que a Mentra envia por conta própria também não.',
+   `<strong>Quando recomeça:</strong> no dia 1 de cada mês, também no plano anual. No teste grátis, o limite vale para os ${LEGAL.trialDays} dias inteiros. O que sobra não passa para o mês seguinte.`,
+   '<strong>Quando o limite do WhatsApp acaba:</strong> a Mentra envia um único aviso, e você continua no aplicativo até o limite dele.',
+   '<strong>Quando o limite da IA no aplicativo acaba:</strong> você continua usando a organização, a agenda, as finanças e os arquivos sem a IA até o mês seguinte.',
+   '<strong>Nada é cobrado a mais</strong> por atingir um limite.',
+   '<strong>Limites técnicos:</strong> cada conta guarda até 5 MB, com arquivos de até 500 KB. Áudios têm até 2 minutos por gravação ou 2 MB por arquivo, com limite diário de transcrições. Quando o espaço acaba, nada é apagado: você só guarda arquivos novos depois de liberar espaço.'
   ]),
-  p('<strong>Onde contratar e gerenciar.</strong> A contratação é feita somente pelo site, em Planos, com PIX ou cartão processados pela Six7Pay, uma instituição de pagamento. Os aplicativos da App Store e do Google Play não vendem assinaturas, por isso não há nada para gerenciar ou cancelar nessas lojas. A situação do seu acesso, a próxima cobrança, a data de término e os pagamentos aparecem em Planos e em Meu espaço.')
+  p(`<strong>Teste grátis de ${LEGAL.trialDays} dias</strong>`),
+  ul([
+   '<strong>Para quem:</strong> contas novas que concluem o cadastro, cadastram um cartão de crédito e autorizam a cobrança automática. É um teste por conta, por cartão e por CPF.',
+   `<strong>O que inclui:</strong> as funções do Completo, com até ${LEGAL.trialWhatsappReplies} respostas pelo WhatsApp e ${LEGAL.trialAppReplies} respostas da IA no aplicativo.`,
+   `<strong>Aviso antes de cobrar:</strong> no 5º dia, avisamos no aplicativo a data e o valor da primeira cobrança, o plano, a frequência das próximas cobranças e como cancelar. O aviso aparece pelo menos ${LEGAL.trialNoticeDays} dias antes da cobrança.`,
+   `<strong>No fim dos ${LEGAL.trialDays} dias:</strong> cobramos no cartão o plano e o período que você escolheu ao começar, e a assinatura passa a renovar. Você pode trocar essa escolha durante o teste.`,
+   '<strong>Se cancelar antes do fim:</strong> nada é cobrado, e o acesso termina no último dia do teste.'
+  ]),
+  p('<strong>Pagamento e renovação</strong>'),
+  ul([
+   '<strong>Cartão de crédito:</strong> renova automaticamente a cada 30 ou 365 dias, no valor do plano, até você cancelar. A data e o valor da próxima cobrança aparecem em Planos.',
+   `<strong>Renovação do plano anual:</strong> avisamos com pelo menos ${LEGAL.annualNoticeDays} dias de antecedência a data, o valor e como cancelar.`,
+   '<strong>PIX:</strong> pagamento único, sem teste grátis. Libera os dias do período e não renova sozinho. Pagando antes do fim, os dias do mesmo plano se somam ao seu acesso.',
+   `<strong>Verificação do cartão:</strong> cobramos ${brlText(LEGAL.cardVerifyCents)} e estornamos na mesma hora. O estorno pode levar alguns dias para aparecer na fatura, conforme o banco.`,
+   `<strong>Cartão recusado:</strong> tentamos de novo após ${LEGAL.renewalRetryDays.join(', ').replace(/, (\d+)$/,' e $1')} dias e avisamos no aplicativo. Sem pagamento, as funções do plano ficam suspensas até você regularizar. Seus dados continuam guardados.`,
+   '<strong>Dados do cartão:</strong> o número e o código de segurança seguem com criptografia para a Six7Pay e não são guardados pela Mentra. Guardamos só o código de cobrança da Six7Pay, a bandeira, os 4 últimos números, a validade e os dados do titular exigidos para a cobrança (nome, CPF, telefone e endereço).'
+  ]),
+  p('<strong>Mudar de plano.</strong> Você pode trocar de plano ou de período quando quiser. A troca vale a partir da próxima cobrança. Até lá, continuam o plano e os limites atuais.'),
+  p('<strong>Clientes que assinaram antes desta versão.</strong> Quem tinha um período pago ou um teste grátis em andamento mantém o preço, a duração e os limites contratados até o fim desse período. A cobrança em um plano novo só acontece se você escolher um deles. Sem escolha, a renovação para, nada é cobrado e seus dados continuam guardados.'),
+  p('<strong>Onde contratar.</strong> A contratação é feita somente pelo site, em Planos, com pagamento processado pela Six7Pay. Os aplicativos da App Store e do Google Play não vendem assinaturas. A situação do seu acesso, a próxima cobrança e a data de término aparecem em Planos e em Meu espaço.')
  ]},
  {id:'cancelamento',title:'5. Cancelamento e arrependimento',body:[
-  p('<strong>Cancelar a renovação.</strong> No PIX não há renovação automática: basta não fazer um novo pagamento. No cartão, use Planos ou Meu espaço → <strong>Cancelar renovação automática</strong> (ou remova o cartão) a qualquer momento, sem multa: nada mais é cobrado e o acesso continua até o fim do período já pago ou do teste grátis. O cancelamento vale na hora.'),
-  p('<strong>Quando o acesso pago termina.</strong> No último dia do período pago, na data mostrada em Planos e em Meu espaço. Depois disso, seus dados continuam guardados e acessíveis, e só as funções que dependem de plano ficam bloqueadas.'),
-  p(`<strong>Direito de arrependimento (art. 49 do Código de Defesa do Consumidor).</strong> Você pode desistir da contratação em até ${LEGAL.withdrawalDays} dias corridos, contados da confirmação de cada pagamento (inclusive a primeira cobrança depois do teste grátis e as renovações no cartão), sem precisar justificar. Para isso, use Meu espaço → <strong>Desistir da compra</strong> ou escreva para ${support}. A confirmação do pedido é imediata, com número de protocolo. Pedimos o estorno à Six7Pay na mesma hora, pelo valor integral, para a conta de onde saiu o PIX ou para o mesmo cartão. Se a instituição de pagamento não confirmar o estorno na hora, nossa equipe conclui o processo em até ${LEGAL.refundBusinessDays} dias úteis. Os dias liberados por esse pagamento são retirados do seu acesso.`),
-  p('<strong>Depois do prazo de arrependimento.</strong> O período pago continua disponível até o fim, e não há devolução proporcional pelos dias não usados. Isso não se aplica a cobranças indevidas nem a falhas do serviço, que são tratadas como explicado no item 7.'),
-  p('Excluir a conta não substitui o pedido de arrependimento. Se você ainda estiver no prazo e quiser o dinheiro de volta, peça o arrependimento antes de excluir a conta.')
+  p('<strong>Cancelar a renovação.</strong> Use Planos ou Meu espaço → <strong>Cancelar renovação automática</strong>, a qualquer momento e sem multa. O cancelamento vale na hora: nada mais é cobrado, e o acesso continua até o fim do período pago ou do teste grátis. No PIX não há renovação automática.'),
+  p(`<strong>Direito de arrependimento (art. 49 do Código de Defesa do Consumidor).</strong> Você pode desistir em até ${LEGAL.withdrawalDays} dias corridos depois da confirmação de cada pagamento, inclusive da primeira cobrança após o teste grátis e das renovações, sem justificar. Use Meu espaço → <strong>Desistir da compra</strong> ou escreva para ${support}. Você recebe um protocolo na hora, e pedimos o estorno integral à Six7Pay, para a conta de onde saiu o PIX ou para o mesmo cartão. Se ela não confirmar na hora, nossa equipe conclui em até ${LEGAL.refundBusinessDays} dias úteis. Os dias liberados por esse pagamento são retirados do seu acesso.`),
+  p('<strong>Depois desse prazo.</strong> O período pago continua disponível até o fim, sem devolução proporcional pelos dias não usados. Isso não se aplica a cobranças indevidas nem a falhas do serviço, tratadas no item 7.'),
+  p('Excluir a conta não substitui o pedido de arrependimento. Se quiser o dinheiro de volta e estiver no prazo, peça antes de excluir.')
  ]},
  {id:'conteudo',title:'6. Anotações, privacidade e encerramento da conta',body:[
   p('<strong>O conteúdo é seu.</strong> Anotações, documentos, fotos, registros financeiros e de saúde e conversas pertencem a você. Você nos autoriza a usar esse conteúdo apenas no necessário para operar o serviço: guardar, sincronizar, exibir, gerar cópias de segurança e, quando você usar a Mentra IA, enviá-lo à IA para responder ao seu pedido. Não vendemos seu conteúdo nem o usamos para publicidade.'),
@@ -155,13 +183,13 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   p(`<strong>Cobrança indevida.</strong> Escreva para ${support} com a data e o valor, ou o comprovante. Analisamos em até ${LEGAL.billingReplyBusinessDays} dias úteis. Confirmada a cobrança indevida, devolvemos o valor na forma do art. 42, parágrafo único, do Código de Defesa do Consumidor. Você também pode registrar reclamação em <a href="https://www.consumidor.gov.br" rel="noopener">consumidor.gov.br</a> ou no Procon.`)
  ]},
  {id:'alteracoes',title:'8. Alteração dos termos e dos planos',body:[
-  p(`Mudanças relevantes nestes Termos, no Aviso de Privacidade, nos preços ou nas condições dos planos são avisadas no app e pelo e-mail da conta com pelo menos ${LEGAL.changeNoticeDays} dias de antecedência. O aviso informa a data em que a mudança passa a valer. Correções de texto e mudanças exigidas por lei ou por motivo de segurança podem valer antes, sempre com aviso.`),
+  p(`Mudanças relevantes nestes Termos, no Aviso de Privacidade, nos preços, nos limites ou nas condições dos planos são avisadas no app e pelo e-mail da conta com pelo menos ${LEGAL.changeNoticeDays} dias de antecedência. O aviso informa a data em que a mudança passa a valer. Correções de texto e mudanças exigidas por lei ou por motivo de segurança podem valer antes, sempre com aviso.`),
   p('Uma mudança de preço ou de condições nunca altera um período que já foi pago. No PIX, o novo preço só se aplica se você decidir fazer um novo pagamento depois da data informada. No cartão, a renovação só passa a usar o novo preço depois do aviso; se não concordar, cancele a renovação antes da data informada, sem custo. Se não concordar com os novos Termos, você pode exportar seus dados e excluir a conta a qualquer momento. Quando necessário, pediremos um novo aceite no app.')
  ]},
  {id:'geral',title:'9. Disponibilidade, responsabilidade e lei aplicável',body:[
   p('Trabalhamos para manter o serviço disponível e seguro. Mesmo assim, ele pode ficar indisponível por manutenção, falhas de fornecedores ou da sua conexão. Mantenha cópias dos documentos importantes. A Mentra é uma ferramenta de organização e não presta serviço médico, financeiro ou jurídico.'),
   p('Nada nestes Termos limita os direitos garantidos pelo Código de Defesa do Consumidor. Estes Termos seguem a lei brasileira. Fica eleito o foro do domicílio do consumidor.'),
-  p(`Versão ${esc(LEGAL.termsVersion)}, em vigor desde ${esc(LEGAL.effectiveDate)}.`)
+  p(`Versão ${esc(LEGAL.termsVersion)}, em vigor desde ${esc(LEGAL.termsEffectiveDate)}.`)
  ]}
  ];
 }

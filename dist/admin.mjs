@@ -3,6 +3,7 @@
 // Toda permissão é conferida no Worker; esta tela só organiza as ações.
 import {api,send,subscriptionLabel} from './platform.mjs';
 import {escapeHtml as esc,parseMoney} from './core.mjs';
+import {LEGAL} from './legal.mjs';
 import {adminSession,showAdminLogin,showAdminDenied} from './admin-access.mjs';
 
 const app=document.querySelector('#admin-app'),root=document.querySelector('#admin-content'),status=document.querySelector('#admin-status');
@@ -37,8 +38,6 @@ const ico=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const fmtNum=n=>Number(n||0).toLocaleString('pt-BR');
 const fmtDate=v=>v?new Date(v).toLocaleDateString('pt-BR'):'—';
 const fmtMoney=c=>c===null||c===undefined?'Preço a definir':(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const periodName=d=>({30:'mês',90:'trimestre',365:'ano'})[d]||`${fmtNum(d)} dias`;
-const pricePreview=(regular,promo,days)=>regular===null||regular===undefined?'Preço a definir':promo!==null&&promo!==undefined&&promo<regular?`De ${fmtMoney(regular)} por ${fmtMoney(promo)} no 1º ${periodName(days)}`:`${fmtMoney(regular)} / ${periodName(days)}`;
 const plural=(n,one,many)=>`${fmtNum(n)} ${n===1?one:many}`;
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
 const rtf=new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'});
@@ -46,15 +45,19 @@ function ago(ts){const s=(ts-Date.now())/1000,a=Math.abs(s);if(a<60)return 'agor
 const effective=u=>u.status==='active'&&u.current_period_end&&u.current_period_end<Date.now()?'expired':u.status;
 const TONE={active:'ok',pending:'warn',canceled:'danger',expired:'danger'};
 const statusPill=s=>`<span class="am-pill ${TONE[s]||''}">${esc(subscriptionLabel(s))}</span>`;
-const planName=id=>state.catalog.plans.find(p=>p.id===id)?.name||id||'—';
-const planLimit=id=>state.catalog.plans.find(p=>p.id===id)?.monthlyRequests||0;
+const LEGACY={essencial:'Mensal (anterior)',plus:'Trimestral (anterior)',premium:'Anual (anterior)'};
+const planName=id=>state.catalog.plans.find(p=>p.id===id)?.name||LEGACY[id]||id||'—';
+const inTrial=u=>u.trial_ends_at>Date.now()&&u.current_period_end<=u.trial_ends_at&&!LEGACY[u.plan];
+// Total do mês, app e WhatsApp somados.
+const planLimit=u=>{if(inTrial(u))return LEGAL.trialAppReplies+LEGAL.trialWhatsappReplies;const p=state.catalog.plans.find(p=>p.id===u.plan);return p?p.appMonthly+p.whatsappMonthly:LEGACY[u.plan]?2000:0;};
+const userPlan=u=>planName(u.plan)+(inTrial(u)?' (em teste grátis)':'');
 
 /* ---------- Estado ---------- */
 const VIEWS={
  inicio:{label:'Visão geral',icon:'home',title:'Visão geral',sub:'O pulso da Mentra hoje e o que pede sua atenção.'},
  contas:{label:'Contas',icon:'users',title:'Contas e acessos',sub:'Encontre uma conta e libere o acesso em poucos cliques.'},
- planos:{label:'Planos',icon:'tag',title:'Planos',sub:'Nomes, preços e limites de IA exibidos no site.'},
- pagamentos:{label:'Pagamentos',icon:'card',title:'Pagamentos',sub:'Cobranças PIX da Six7Pay, saldo e estornos.'},
+ planos:{label:'Planos',icon:'tag',title:'Planos',sub:'Preços, limites e o que está à venda no site.'},
+ pagamentos:{label:'Pagamentos',icon:'card',title:'Pagamentos',sub:'Cobranças da Six7Pay, saldo e estornos.'},
  cerebro:{label:'Cérebro da IA',icon:'spark',title:'Cérebro da Mentra',sub:'Oriente como a Mentra deve responder, no app e no WhatsApp.'},
  feedback:{label:'Feedback',icon:'chat',title:'Feedback dos testers',sub:'Relatos enviados pelo botão “Feedback” do app.'},
  atividade:{label:'Atividade',icon:'pulse',title:'Atividade',sub:'Tudo o que a administração alterou, em ordem.'},
@@ -140,7 +143,7 @@ async function renderOverview(){
   </div>
   <div class="am-stack">
    <section class="am-card" aria-labelledby="mix-title"><div class="am-card-head"><h2 id="mix-title">Assinantes ativos por plano</h2></div><div class="am-card-body"><div class="am-bars">
-   ${state.catalog.plans.map(p=>{const n=i.activeByPlan?.[p.id]||0;return `<div class="am-bar-row"><div><span>${esc(p.name)}</span><b class="num">${fmtNum(n)}</b></div><div class="am-bar"><i style="width:${Math.round(n/activeTotal*100)}%"></i></div></div>`;}).join('')}
+   ${[...state.catalog.plans,...Object.keys(LEGACY).filter(id=>i.activeByPlan?.[id]).map(id=>({id,name:LEGACY[id]}))].filter(p=>p.onSale||i.activeByPlan?.[p.id]).map(p=>{const n=i.activeByPlan?.[p.id]||0;return `<div class="am-bar-row"><div><span>${esc(p.name)}</span><b class="num">${fmtNum(n)}</b></div><div class="am-bar"><i style="width:${Math.round(n/activeTotal*100)}%"></i></div></div>`;}).join('')}
    </div></div></section>
    <section class="am-card" aria-labelledby="wa-title"><div class="am-card-head"><h2 id="wa-title">WhatsApp da Mentra</h2></div><div class="am-card-body" id="wa-gateway-body">${skeleton(2,20)}</div></section>
    <section class="am-card" aria-labelledby="conn-title"><div class="am-card-head"><h2 id="conn-title">Conexões da operação</h2></div><div class="am-card-body"><ul class="am-conn">${conn.map(([name,ok,label])=>`<li><span>${name}</span><span class="am-pill ${ok?'ok':'warn'}">${label}</span></li>`).join('')}</ul><p class="am-small am-muted" style="margin-top:12px">Uso contabilizado em ${esc(d.month)} (UTC). Chave configurada ainda precisa ser validada com o provedor.</p></div></section>
@@ -241,9 +244,9 @@ async function loadUsers(){
  const label=st?` · filtro: ${({pending:'aguardando ativação',active:'ativas',expired:'expiradas',canceled:'canceladas'})[st]}`:'';
  box.innerHTML=`<p class="am-result">${result.total===1?'1 conta encontrada':`${fmtNum(result.total)} contas encontradas`}${q?` para “${esc(q)}”`:''}${label}</p>
  ${result.users.length?`<div class="am-card am-table-wrap"><table class="am-table"><thead><tr><th scope="col">Conta</th><th scope="col">Plano</th><th scope="col">Situação</th><th scope="col">Acesso até</th><th scope="col" class="am-col-usage">IA no mês</th><th scope="col" class="am-col-act"><span class="am-sr">Ações</span></th></tr></thead><tbody>
- ${result.users.map(u=>{const s=effective(u),limit=planLimit(u.plan),pct=limit?Math.min(100,Math.round(u.requests/limit*100)):0;return `<tr data-open-user="${esc(u.id)}" tabindex="0">
+ ${result.users.map(u=>{const s=effective(u),limit=planLimit(u),pct=limit?Math.min(100,Math.round(u.requests/limit*100)):0;return `<tr data-open-user="${esc(u.id)}" tabindex="0">
   <td class="am-col-who"><div class="am-who"><span class="am-avatar">${esc(initials(u.name))}</span><div><b>${esc(u.name)}${u.role==='admin'?'<span class="am-tag-admin">Admin</span>':''}</b><span>${esc(u.email)}</span></div></div></td>
-  <td class="am-col-plan">${esc(planName(u.plan))}</td>
+  <td class="am-col-plan">${esc(userPlan(u))}</td>
   <td class="am-col-status">${statusPill(s)}</td>
   <td class="am-col-end num">${s==='active'?fmtDate(u.current_period_end):s==='expired'?`venceu ${fmtDate(u.current_period_end)}`:'—'}</td>
   <td class="am-col-usage"><div class="am-usage"><span class="num">${fmtNum(u.requests)} de ${fmtNum(limit)}</span><div class="am-bar${pct>=100?' danger':pct>=80?' warn':''}"><i style="width:${pct}%"></i></div></div></td>
@@ -261,20 +264,20 @@ function openDrawer(user){
  const s=effective(user),opener=document.activeElement;
  const scrim=document.createElement('div');scrim.className='am-scrim';
  const panel=document.createElement('aside');panel.className='am-drawer';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','drawer-title');
- const limit=planLimit(user.plan),quickLabel=s==='active'?'Renovar por 30 dias':'Ativar por 30 dias';
+ const limit=planLimit(user),quickLabel=s==='active'?'Renovar por 30 dias':'Ativar por 30 dias';
  panel.innerHTML=`<header class="am-drawer-head"><span class="am-avatar lg">${esc(initials(user.name))}</span><div><h2 id="drawer-title">${esc(user.name)}</h2><p>${esc(user.email)}</p></div><button type="button" class="am-icon-btn" data-close-drawer aria-label="Fechar">${ico('close')}</button></header>
  <form data-user="${esc(user.id)}" class="am-form admin-user-form" style="display:contents">
  <div class="am-drawer-body">
   <dl class="am-facts">
    <div><dt>Situação</dt><dd>${statusPill(s)}</dd></div>
-   <div><dt>Plano</dt><dd>${esc(planName(user.plan))}</dd></div>
+   <div><dt>Plano</dt><dd>${esc(userPlan(user))}</dd></div>
    <div><dt>Acesso até</dt><dd class="num">${s==='active'||s==='expired'?fmtDate(user.current_period_end):'—'}</dd></div>
    <div><dt>IA neste mês</dt><dd class="num">${fmtNum(user.requests)} de ${fmtNum(limit)}</dd></div>
    <div><dt>Cadastro</dt><dd class="num">${fmtDate(user.created_at)}</dd></div>
    <div><dt>Tipo</dt><dd>${user.role==='admin'?'Administrador':'Assinante'}</dd></div>
   </dl>
   <div class="am-quick"><div><b>${quickLabel}</b><p>Mantém o plano ${esc(planName(user.plan))} e libera até ${fmtDate(Date.now()+30*86400000)}.</p></div><button type="button" class="am-btn sm" data-quick-activate>${s==='active'?'Renovar':'Ativar'}</button></div>
-  <fieldset class="am-field"><legend>Plano</legend><div class="am-seg">${state.catalog.plans.map(p=>`<label class="am-opt"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===user.plan?'checked':''}><span>${esc(p.name)}<small>${fmtNum(p.monthlyRequests)} msgs/mês</small></span></label>`).join('')}</div></fieldset>
+  <fieldset class="am-field"><legend>Plano</legend><div class="am-seg wrap">${[...(LEGACY[user.plan]?[{id:user.plan,name:LEGACY[user.plan],note:'mantém o contratado'}]:[]),...state.catalog.plans].map(p=>`<label class="am-opt"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===user.plan?'checked':''}><span>${esc(p.name)}<small>${p.note||(p.whatsappMonthly?`app ${fmtNum(p.appMonthly)} · WhatsApp ${fmtNum(p.whatsappMonthly)}`:`app ${fmtNum(p.appMonthly)}`)}</small></span></label>`).join('')}</div></fieldset>
   <fieldset class="am-field"><legend>Situação</legend><div class="am-seg">${[['active','Ativo','Libera a IA'],['pending','Aguardando','Sem IA'],['canceled','Cancelado','Encerra']].map(([v,l,h])=>`<label class="am-opt st-${v}"><input type="radio" name="status" value="${v}" ${v===(s==='expired'?'active':user.status)?'checked':''}><span>${l}<small>${h}</small></span></label>`).join('')}</div></fieldset>
   <fieldset class="am-field" data-days-field><legend>Duração do acesso, a partir de hoje</legend><div class="am-seg wrap">${PRESETS.map(n=>`<label class="am-opt"><input type="radio" name="preset" value="${n}" ${n===30?'checked':''}><span>${n===365?'1 ano':`${n} dias`}</span></label>`).join('')}<label class="am-opt"><input type="radio" name="preset" value="custom"><span>Outro</span></label></div>
    <label class="am-custom-days" data-custom-days hidden>Quantidade de dias <input class="am-input" name="days" type="number" min="1" max="366" value="30" inputmode="numeric"></label></fieldset>
@@ -321,47 +324,40 @@ async function saveAccess(form,button,{plan,status:st,days}){
 }
 
 /* ---------- Planos ---------- */
+const TIER_NOTES={completo:'O anual só entra à venda depois da resposta da Meta sobre a tarifa do WhatsApp.',premium:'Só entra à venda com o Mentra Futuro no ar.'};
 function renderPlans(){
- const el=root.querySelector('#admin-plans'),i=state.overview?.insights||{};
- el.innerHTML=`<div class="am-callout">${ico('info')}<span>Os valores aparecem no site assim que você salva. O preço promocional vale só para quem nunca teve um pagamento confirmado; os demais pagam o preço regular. Cada pagamento libera os dias do período, somados ao fim do acesso atual. Pedidos já gerados mantêm o valor e os dias com que foram criados.</span></div>
+ const el=root.querySelector('#admin-plans'),i=state.overview?.insights||{},tiers=[...new Set(state.catalog.plans.map(p=>p.tier))].map(t=>state.catalog.plans.filter(p=>p.tier===t));
+ const money=c=>(c/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
+ el.innerHTML=`<div class="am-callout">${ico('info')}<span>Preços e limites valem no site assim que você salva, inclusive nas próximas renovações: mudança de preço para quem já assina precisa de aviso antes. Quem assinou nos planos anteriores mantém o que contratou até o fim do período. Pedidos já gerados mantêm o valor com que foram criados.</span></div>
  <form id="catalog-form" class="am-form" novalidate>
- <div class="am-plans">${state.catalog.plans.map(p=>`<fieldset class="am-card am-plan" data-plan="${esc(p.id)}">
-  <div class="am-plan-head"><h2 data-plan-title>${esc(p.name)}</h2><span class="am-pill plain">${fmtNum(i.activeByPlan?.[p.id]||0)} ativos</span></div>
-  <label>Nome <input name="${p.id}.name" value="${esc(p.name)}" maxlength="60" required></label>
-  <label>Descrição <small>Até 240 caracteres. Aparece no cartão do plano.</small><textarea name="${p.id}.description" maxlength="240" rows="3" required>${esc(p.description)}</textarea></label>
-  <label>Dias liberados por pagamento <small>Ex.: 30 (mensal), 90 (trimestral), 365 (anual).</small><input name="${p.id}.days" type="number" min="1" max="730" value="${p.days}" required inputmode="numeric"></label>
-  <label>Preço regular <small>Cobrado de quem já pagou antes. Deixe vazio para definir depois.</small><span class="am-money"><input name="${p.id}.price" value="${p.priceCents===null?'':(p.priceCents/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false})}" inputmode="decimal" placeholder="99,90" aria-label="Preço regular em R$"></span></label>
-  <label>Preço promocional <small>Só no primeiro pagamento de quem nunca pagou. Vazio desliga a promoção.</small><span class="am-money"><input name="${p.id}.promo" value="${p.promoPriceCents==null?'':(p.promoPriceCents/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false})}" inputmode="decimal" placeholder="67,00" aria-label="Preço promocional em R$"></span></label>
-  <label>Mensagens de IA por mês <input name="${p.id}.monthlyRequests" type="number" min="1" max="1000000" value="${p.monthlyRequests}" required></label>
-  <div class="am-plan-preview" aria-hidden="true"><small>Como aparece no site</small><b data-plan-price>${esc(pricePreview(p.priceCents,p.promoPriceCents,p.days))}</b><span data-plan-limit>${fmtNum(p.monthlyRequests)} mensagens de IA por mês</span></div>
-  <p class="am-small am-muted">Identificador interno: ${esc(p.id)}</p>
- </fieldset>`).join('')}</div>
- <div class="am-savebar" data-savebar><p data-save-state>Nenhuma alteração pendente.</p><div><button type="button" class="am-btn ghost" data-discard-plans disabled>Descartar</button><button class="am-btn" type="submit">Salvar os três planos</button></div></div>
+ <div class="am-plans">${tiers.map(offers=>{const [p]=offers,t=p.tier;return `<fieldset class="am-card am-plan" data-tier="${esc(t)}">
+  <div class="am-plan-head"><h2>${esc(p.tierName)}</h2><span class="am-pill plain">${fmtNum(offers.reduce((n,o)=>n+(i.activeByPlan?.[o.id]||0),0))} ativos</span></div>
+  <label>Descrição <small>Até 240 caracteres. Aparece no cartão do plano.</small><textarea name="${t}.description" maxlength="240" rows="3" required>${esc(p.description)}</textarea></label>
+  ${offers.map(o=>`<label>Preço ${esc(o.cycle)} <small>Libera ${o.days} dias.</small><span class="am-money"><input name="${esc(o.id)}.price" value="${money(o.priceCents)}" inputmode="decimal" required aria-label="${esc(o.name)}, preço em R$"></span></label>
+  <label class="am-check"><input type="checkbox" name="${esc(o.id)}.onSale" ${o.onSale?'checked':''}> <span>${esc(o.name)} à venda</span></label>`).join('')}
+  <label>Respostas da IA no app por mês <input name="${t}.appMonthly" type="number" min="1" max="1000000" value="${p.appMonthly}" required></label>
+  <label>Respostas pelo WhatsApp por mês <small>Zero: o plano não inclui o WhatsApp.</small><input name="${t}.whatsappMonthly" type="number" min="0" max="1000000" value="${p.whatsappMonthly}" required></label>
+  <label>Simulações do Mentra Futuro por mês <input name="${t}.futureMonthly" type="number" min="0" max="1000000" value="${p.futureMonthly}" required></label>
+  ${TIER_NOTES[t]?`<p class="am-small am-muted">${TIER_NOTES[t]}</p>`:''}
+ </fieldset>`;}).join('')}</div>
+ <div class="am-savebar" data-savebar><p data-save-state>Nenhuma alteração pendente.</p><div><button type="button" class="am-btn ghost" data-discard-plans disabled>Descartar</button><button class="am-btn" type="submit">Salvar os planos</button></div></div>
  </form>`;
  state.plansDirty=false;
- const form=el.querySelector('form');
- form.addEventListener('input',e=>{
+ el.querySelector('form').addEventListener('input',()=>{
   state.plansDirty=true;el.querySelector('[data-savebar]').classList.add('dirty');el.querySelector('[data-save-state]').textContent='Alterações não salvas';el.querySelector('[data-discard-plans]').disabled=false;
-  const card=e.target.closest('[data-plan]');if(!card)return;const id=card.dataset.plan,f=new FormData(form);
-  card.querySelector('[data-plan-title]').textContent=f.get(id+'.name')||'Sem nome';
-  const raw=String(f.get(id+'.price')||'').trim(),cents=raw?parseMoney(raw):null,rawPromo=String(f.get(id+'.promo')||'').trim(),promo=rawPromo?parseMoney(rawPromo):null;
-  card.querySelector('[data-plan-price]').textContent=(raw&&cents===null)||(rawPromo&&promo===null)?'Preço inválido — use 99,90':pricePreview(cents,promo,Number(f.get(id+'.days'))||0);
-  card.querySelector('[data-plan-limit]').textContent=`${fmtNum(Number(f.get(id+'.monthlyRequests'))||0)} mensagens de IA por mês`;
  });
  el.querySelector('[data-discard-plans]').onclick=()=>renderPlans();
 }
 async function savePlans(form){
  const raw=Object.fromEntries(new FormData(form));
  const plans=state.catalog.plans.map(p=>{
-  const name=String(raw[p.id+'.name']||'').trim(),description=String(raw[p.id+'.description']||'').trim(),price=String(raw[p.id+'.price']||'').trim(),priceCents=price?parseMoney(price):null,promo=String(raw[p.id+'.promo']||'').trim(),promoPriceCents=promo?parseMoney(promo):null,days=Number(raw[p.id+'.days']),monthlyRequests=Number(raw[p.id+'.monthlyRequests']);
-  if(!name||!description)throw Error(`Preencha nome e descrição do plano ${p.name}.`);
-  if(price&&priceCents===null)throw Error(`Informe o preço regular do plano ${p.name} no formato 99,90.`);
-  if(promo&&promoPriceCents===null)throw Error(`Informe o preço promocional do plano ${p.name} no formato 67,00.`);
-  if(promoPriceCents!==null&&(priceCents===null||promoPriceCents>=priceCents))throw Error(`O preço promocional do plano ${p.name} precisa ser menor que o regular.`);
-  if(!Number.isInteger(days)||days<1||days>730)throw Error(`Os dias do plano ${p.name} devem ficar entre 1 e 730.`);
-  if(!Number.isInteger(monthlyRequests)||monthlyRequests<1||monthlyRequests>1000000)throw Error(`O limite de IA do plano ${p.name} deve ficar entre 1 e 1.000.000.`);
-  return {id:p.id,name,description,days,priceCents,promoPriceCents,monthlyRequests};
+  const priceCents=parseMoney(String(raw[p.id+'.price']||'').trim()),description=String(raw[p.tier+'.description']||'').trim();
+  if(!description)throw Error(`Preencha a descrição do plano ${p.tierName}.`);
+  if(!priceCents)throw Error(`Informe o preço do ${p.name} no formato 99,90.`);
+  const limit=(key,min)=>{const text=String(raw[p.tier+'.'+key]??'').trim(),n=Number(text);if(!text||!Number.isInteger(n)||n<min||n>1000000)throw Error(`Confira os limites do plano ${p.tierName}: use números inteiros de ${min} a 1.000.000.`);return n;};
+  return {id:p.id,description,priceCents,onSale:Boolean(raw[p.id+'.onSale']),appMonthly:limit('appMonthly',1),whatsappMonthly:limit('whatsappMonthly',0),futureMonthly:limit('futureMonthly',0)};
  });
+ if(!plans.some(p=>p.onSale))throw Error('Deixe pelo menos uma opção à venda.');
  state.catalog=await send('admin/plans',{plans,revision:state.catalog.revision},'PUT');
  state.plansDirty=false;renderPlans();
  notice('Planos atualizados no site e no controle de uso da IA.');

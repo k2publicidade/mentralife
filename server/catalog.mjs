@@ -1,47 +1,69 @@
-// One plan with full access sold in three periods. The ids are kept from the old tiers
-// (essencial/plus/premium) because the D1 tables restrict subscriptions.plan to them.
-// priceCents is the regular price; promoPriceCents applies only to a first-ever payment.
-export const PLAN_IDS = ['essencial','plus','premium'];
-const DESCRIPTION='Acesso completo: rotina, finanças, documentos, Impulso, bem-estar e a IA da Mentra.';
-export const DEFAULT_PLANS = [
- {id:'essencial',name:'Mensal',description:DESCRIPTION,days:30,priceCents:9990,promoPriceCents:6700,monthlyRequests:2000,currency:'BRL'},
- {id:'plus',name:'Trimestral',description:DESCRIPTION,days:90,priceCents:19990,promoPriceCents:14700,monthlyRequests:2000,currency:'BRL'},
- {id:'premium',name:'Anual',description:DESCRIPTION,days:365,priceCents:49990,promoPriceCents:29700,monthlyRequests:2000,currency:'BRL'}
+// Três planos (Essencial, Completo e Premium), cada um mensal ou anual. Cada combinação é uma oferta.
+// Quem assinou antes (subscriptions.offer vazio) segue em LEGACY_PLANS até o fim do período pago.
+// subscriptions.plan e six7pay_orders.plan têm um CHECK com os ids antigos; `plan` guarda o equivalente.
+export const PLAN_IDS=['essencial','plus','premium'];
+export const TIERS={
+ essencial:{plan:'essencial',name:'Essencial',tagline:'Sua vida organizada em um só lugar',description:'O app completo com a IA da Mentra no chat: rotina, finanças, documentos, Impulso e bem-estar.'},
+ completo:{plan:'plus',name:'Completo',tagline:'Mande um WhatsApp e a Mentra faz',description:'Tudo do Essencial e a Mentra no seu WhatsApp, por texto, áudio, foto ou PDF.'},
+ premium:{plan:'premium',name:'Premium',tagline:'Simule antes de decidir',description:'Tudo do Completo, mais WhatsApp e o Mentra Futuro para simular suas decisões.'}
+};
+const offer=(tier,cycle,priceCents,onSale,appMonthly,whatsappMonthly,futureMonthly)=>({id:`${tier}_${cycle}`,tier,cycle,plan:TIERS[tier].plan,name:`${TIERS[tier].name} ${cycle}`,tierName:TIERS[tier].name,tagline:TIERS[tier].tagline,
+ description:TIERS[tier].description,days:cycle==='anual'?365:30,priceCents,onSale,appMonthly,whatsappMonthly,futureMonthly,currency:'BRL'});
+// Fora da venda por enquanto: Premium (espera o Mentra Futuro) e o anual do Completo (espera a resposta da
+// Meta sobre a tarifa). O administrador liga cada oferta no painel, sem novo deploy.
+export const DEFAULT_OFFERS=[
+ offer('essencial','mensal',4990,true,500,0,0),
+ offer('essencial','anual',49900,true,500,0,0),
+ offer('completo','mensal',9990,true,1700,300,0),
+ offer('completo','anual',99900,false,1700,300,0),
+ offer('premium','mensal',14990,false,3000,800,30),
+ offer('premium','anual',149900,false,3000,800,30)
 ];
+export const OFFER_IDS=DEFAULT_OFFERS.map(o=>o.id);
+
+const LEGACY_PLANS=[
+ {id:'essencial',name:'Mensal (plano anterior)',days:30,priceCents:9990,monthlyRequests:2000},
+ {id:'plus',name:'Trimestral (plano anterior)',days:90,priceCents:19990,monthlyRequests:2000},
+ {id:'premium',name:'Anual (plano anterior)',days:365,priceCents:49990,monthlyRequests:2000}
+].map(p=>({...p,plan:p.id,legacy:true,onSale:false,description:'Plano contratado antes dos planos atuais.',currency:'BRL'}));
+
 const cents=value=>Number.isInteger(value)&&value>=100&&value<=10000000;
+const limit=value=>Number.isInteger(value)&&value>=0&&value<=1000000;
+/** Confere o que o painel envia. Id, plano, ciclo, nome e dias são fixos no código. */
 export function validateCatalog(input){
- if(!Array.isArray(input)||input.length!==PLAN_IDS.length)throw Error('Informe os três planos.');
- return PLAN_IDS.map(id=>{
-  const rows=input.filter(p=>p?.id===id);if(rows.length!==1)throw Error('Cada um dos três planos precisa aparecer uma única vez.');
-  const p=rows[0],name=typeof p.name==='string'?p.name.trim():'',description=typeof p.description==='string'?p.description.trim():'';
-  if(!name||name.length>60||!description||description.length>240)throw Error('Cada plano precisa de nome (até 60 caracteres) e descrição (até 240).');
-  if(!Number.isInteger(p.monthlyRequests)||p.monthlyRequests<1||p.monthlyRequests>1000000)throw Error('O limite mensal deve ser um inteiro entre 1 e 1.000.000.');
-  if(!Number.isInteger(p.days)||p.days<1||p.days>730)throw Error('Os dias liberados por pagamento devem ser um inteiro entre 1 e 730.');
-  if(p.priceCents!==null&&!cents(p.priceCents))throw Error('Defina um preço regular entre R$ 1,00 e R$ 100.000,00 ou deixe sem preço.');
-  const promo=p.promoPriceCents??null;
-  if(promo!==null&&(p.priceCents===null||!cents(promo)||promo>=p.priceCents))throw Error('O preço promocional precisa ser menor que o preço regular, ou ficar vazio.');
-  return {id,name,description,days:p.days,priceCents:p.priceCents,promoPriceCents:promo,monthlyRequests:p.monthlyRequests,currency:'BRL'};
+ if(!Array.isArray(input)||input.length!==OFFER_IDS.length)throw Error('Informe as seis opções de plano.');
+ if(!input.some(p=>p?.onSale===true))throw Error('Deixe pelo menos uma opção à venda.');
+ return DEFAULT_OFFERS.map(base=>{
+  const rows=input.filter(p=>p?.id===base.id);if(rows.length!==1)throw Error('Cada opção de plano precisa aparecer uma única vez.');
+  const p=rows[0],description=typeof p.description==='string'?p.description.trim():'';
+  if(!description||description.length>240)throw Error('Cada plano precisa de uma descrição de até 240 caracteres.');
+  if(!cents(p.priceCents))throw Error('Defina um preço entre R$ 1,00 e R$ 100.000,00.');
+  if(typeof p.onSale!=='boolean')throw Error('Informe se cada opção está à venda.');
+  if(!limit(p.appMonthly)||p.appMonthly<1)throw Error('O limite de respostas no app deve ser um inteiro entre 1 e 1.000.000.');
+  if(!limit(p.whatsappMonthly)||!limit(p.futureMonthly))throw Error('Os limites de WhatsApp e de simulações devem ser inteiros entre 0 e 1.000.000.');
+  return {...base,description,priceCents:p.priceCents,onSale:p.onSale,appMonthly:p.appMonthly,whatsappMonthly:p.whatsappMonthly,futureMonthly:p.futureMonthly};
  });
 }
+
+/** offers: as seis opções atuais. plans: ofertas e planos anteriores juntos (os ids não se repetem). */
 export async function loadPlans(db){
- const row=await db.prepare("SELECT value,updated_at FROM product_settings WHERE key='plans'").first();
- const stored=row?JSON.parse(row.value):null;
- // A catalog saved before periods existed (no days) is replaced by the current defaults.
- const current=Array.isArray(stored)&&stored.every(p=>Number.isInteger(p?.days));
- return {plans:current?validateCatalog(stored):structuredClone(DEFAULT_PLANS),revision:row?.updated_at||0};
+ const rows=(await db.prepare("SELECT key,value,updated_at FROM product_settings WHERE key IN ('plans','offers')").all()).results;
+ const row=rows.find(r=>r.key==='offers'),old=rows.find(r=>r.key==='plans'),offers=row?validateCatalog(JSON.parse(row.value)):structuredClone(DEFAULT_OFFERS);
+ // O limite contratado por quem já assinava é o que estava salvo no painel antigo.
+ const saved=old?JSON.parse(old.value):[];
+ const legacy=LEGACY_PLANS.map(p=>{const s=Array.isArray(saved)?saved.find(x=>x?.id===p.id&&Number.isInteger(x.days)):null;return s&&Number.isInteger(s.monthlyRequests)?{...p,monthlyRequests:s.monthlyRequests}:{...p};});
+ return {offers,plans:[...offers,...legacy],revision:row?.updated_at||0};
 }
 
-// The promotional price is for people who never had a paid Six7Pay order (or any recorded payment).
-export async function promoEligible(db,userId){
- if(!userId)return true;
+/** A oferta (ou o plano anterior) desta assinatura. */
+export const planOf=(plans,sub)=>plans.find(p=>p.id===(sub?.offer||sub?.plan))||null;
+export const sellable=(plans,id)=>plans.find(p=>p.id===id&&p.onSale&&p.priceCents)||null;
+/** Cadastro: uma aba aberta antes da troca de planos ainda envia o id antigo. */
+export const signupOffer=(plans,id)=>sellable(plans,id)||(PLAN_IDS.includes(id)?sellable(plans,'completo_mensal')||plans.find(p=>p.onSale):null)||null;
+
+// O teste grátis é só para quem nunca pagou.
+export async function neverPaid(db,userId){
  const paid=await db.prepare(`SELECT 1 AS paid FROM six7pay_orders WHERE user_id=? AND (status='paid' OR paid_at IS NOT NULL)
   UNION ALL SELECT 1 FROM payment_events WHERE user_id=? LIMIT 1`).bind(userId,userId).first();
  return !paid;
 }
-// The amount the server charges now. Nothing sent by the client takes part in it.
-export function chargeFor(plan,eligible){
- if(!plan?.priceCents)return {chargeCents:null,promotional:false};
- const promotional=Boolean(eligible&&plan.promoPriceCents&&plan.promoPriceCents<plan.priceCents);
- return {chargeCents:promotional?plan.promoPriceCents:plan.priceCents,promotional};
-}
-export const pricedPlans=(plans,eligible)=>plans.map(p=>({...p,regularPriceCents:p.priceCents,...chargeFor(p,eligible)}));

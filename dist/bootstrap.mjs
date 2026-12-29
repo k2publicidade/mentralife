@@ -8,7 +8,8 @@ import {createSyncController} from './sync-controller.mjs';
 import {installSyncUI} from './sync-ui.mjs';
 import {showPix,resumePix} from './pix-checkout.mjs';
 import {installPlanPrompt} from './plan-prompt.mjs';
-import {cardPayload,maskCardInput} from './card-ui.mjs';
+import {cardPayload,maskCardInput,planPayload} from './card-ui.mjs';
+import {hideTrialGuide} from './trial-guide.mjs';
 try{
  const platform=await startPlatform();
  if(platform){
@@ -40,8 +41,19 @@ try{
     target.textContent='';button.disabled=true;const label=button.textContent;button.textContent='Verificando o cartão…';
     try{
      const result=await send(mode==='trial'?'card/trial':'card',cardPayload(form));
-     reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram. Nada foi cobrado: a verificação de R$ 1,00 já foi estornada.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão atualizado. A renovação automática está ativa.');
+     reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram. Nada foi cobrado: a verificação de R$ 1,00 já foi estornada.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão salvo. A renovação automática está ativa.');
     }catch(error){target.textContent=error.message;button.disabled=false;button.textContent=label;}
+    return;
+   }
+   if(form.id==='plan-form'){
+    event.preventDefault();event.stopImmediatePropagation();
+    const target=form.querySelector('#plan-form-error'),button=form.querySelector('button[type="submit"]');
+    if(!form.reportValidity())return;
+    target.textContent='';button.disabled=true;
+    try{
+     const result=await send('card/plan',planPayload(form));
+     reloadWith(result.startsAt?`Plano escolhido. A troca vale a partir de ${new Date(result.startsAt).toLocaleDateString('pt-BR')}, na próxima cobrança.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':'A cobrança está em análise pela operadora. Assim que for confirmada, seu acesso é liberado.');
+    }catch(error){target.textContent=error.message;button.disabled=false;}
     return;
    }
    if(form.id==='platform-withdraw'){event.preventDefault();const target=document.querySelector('#account-error');try{const result=await send('six7pay/withdraw',{confirm:true});try{sessionStorage.setItem('mentra-account-notice',JSON.stringify({message:`Pedido de arrependimento registrado. Protocolo ${result.protocol}. ${result.status==='refunded'?'O estorno foi feito.':'O estorno será concluído pela nossa equipe.'}`,at:Date.now()}));}catch{}location.reload();}catch(error){if(target)target.textContent=error.message;}return;}
@@ -51,6 +63,8 @@ try{
    catch(error){const target=document.querySelector('#account-error');if(target)target.textContent=error.message;}
   },true);
   document.addEventListener('click',async event=>{
+   const guide=event.target.closest?.('[data-trial-guide="hide"]');
+   if(guide){hideTrialGuide(platform);guide.closest('.trial-guide')?.remove();return;}
    const cardAction=event.target.closest?.('[data-card-action]');
    if(cardAction){
     const action=cardAction.dataset.cardAction,target=document.querySelector('#billing-error');

@@ -3,15 +3,17 @@ import {resolve,join,dirname,extname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {httpsOrigin} from '../server/hosting.mjs';
-import {COMPANY,missingCompanyFields} from '../dist/legal.mjs';
+import {COMPANY,LEGAL,missingCompanyFields} from '../dist/legal.mjs';
 
-export function vercelEnvironment(env,company=COMPANY){
+export function vercelEnvironment(env,company=COMPANY,legal=LEGAL){
  const workerOrigin=httpsOrigin(env.MENTRA_WORKER_ORIGIN),publicOrigin=httpsOrigin(env.PUBLIC_ORIGIN);
  if(workerOrigin===publicOrigin)throw Error('O backend Cloudflare e o site Vercel precisam de origens distintas.');
  if(!/^[a-f0-9]{64}$/.test(env.VERCEL_ORIGIN_SECRET||''))throw Error('Cadastre VERCEL_ORIGIN_SECRET como variável privada nas duas plataformas.');
  // Decreto nº 7.962/2013, art. 2º: sem a identificação completa da empresa, o site não é publicado.
  const missing=missingCompanyFields(company);
  if(missing.length&&env.MENTRA_ALLOW_LEGAL_DRAFT!=='1')throw Error('Preencha COMPANY em dist/legal.mjs antes de publicar: '+missing.join(', ')+'.');
+ // Termos ainda em rascunho não vão ao ar: depois da aprovação, retire LEGAL.termsDraft.
+ if(legal.termsDraft&&env.MENTRA_ALLOW_LEGAL_DRAFT!=='1')throw Error('Os Termos de Uso estão em rascunho. Depois da aprovação, ajuste a versão, a data e retire termsDraft em dist/legal.mjs.');
  return {workerOrigin,publicOrigin};
 }
 export function copyVercelAssets(root){

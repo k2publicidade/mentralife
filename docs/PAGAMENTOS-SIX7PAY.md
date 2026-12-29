@@ -10,15 +10,15 @@ A Six7Pay não oferece link de pagamento nem webhook. Por isso a cobrança acont
 2. O Worker cria a cobrança em `POST /paytime/transactions` com `payment_type: PIX`. O cabeçalho `Idempotency-Key` e o `reference_id` recebem o mesmo valor único (`mentra-<id>`). O QR Code vem de `GET /paytime/transactions/<id>/qrcode`.
 3. A tela mostra o QR Code (quando a API devolve a imagem) e o código copia e cola. Ela consulta `/api/six7pay/order` a cada 5 s.
 4. O Worker consulta `GET /paytime/transactions/<id>` no máximo a cada 10 s por pedido. O cron de cada minuto também confere os pedidos abertos: a cada 30 s na primeira hora e a cada 5 min depois. O plano é ativado mesmo que a pessoa feche a tela.
-5. O status `PAID` com o valor igual ao do pedido libera os dias gravados no pedido (30, 90 ou 365), somados ao maior valor entre agora e o fim da vigência atual. Fica registrado em `payment_events` (`six7pay:<transação>`, com `days` e `promotional`). Uma confirmação repetida não estende o período.
+5. O status `PAID` com o valor igual ao do pedido libera os dias gravados no pedido (30 ou 365), somados ao maior valor entre agora e o fim da vigência atual. Fica registrado em `payment_events` (`six7pay:<transação>`). Uma confirmação repetida não estende o período.
 
-### Preço, período e promoção
+### Planos, preço e período
 
-- O valor é decidido só pelo servidor em `POST /api/six7pay/checkout`. O cliente envia apenas o id do plano; qualquer valor enviado junto é ignorado.
-- Preço promocional (`promoPriceCents`) só para quem nunca teve um pedido Six7Pay pago nem pagamento registrado em `payment_events`, inclusive dos planos antigos. Pedidos pagos e depois estornados também contam como já pagos.
-- O pedido grava `amount` (valor cobrado), `days` e `promotional` (migração `0016_six7pay_periods.sql`). Mudar o catálogo depois não altera o que um pedido já criado libera. Pedidos antigos sem `days` valem 30 dias.
-- Renovar antes de vencer é permitido. Contas liberadas pela administração sem data final não compram.
-- `GET /api/plans` e `GET /api/me` devolvem, por plano, `regularPriceCents` (igual a `priceCents`), `promoPriceCents`, `days`, `chargeCents` (quanto esta pessoa pagaria agora) e `promotional`.
+- O valor é decidido só pelo servidor. O cliente envia apenas o id da oferta (`essencial_mensal`, `essencial_anual`, `completo_mensal`, `completo_anual`, `premium_mensal`, `premium_anual`); qualquer valor enviado junto é ignorado. Só ofertas marcadas como "à venda" no /admin são aceitas.
+- Não há mais preço promocional nem período trimestral para novas compras. Quem assinou antes mantém preço e limites até o fim do período já pago; depois, só é cobrado se escolher um dos planos novos.
+- O pedido grava `amount`, `days` e `offer` (migração `0022_planos.sql`). Mudar o catálogo depois não altera o que um pedido já criado libera.
+- Com dias pagos restantes, dá para renovar o mesmo plano. Trocar de plano vale a partir da próxima cobrança. Contas liberadas pela administração sem data final não compram.
+- As respostas da IA são contadas em `plan_usage`, separando app e WhatsApp (`server/usage.mjs`). Quando o WhatsApp acaba, a pessoa recebe um único aviso no período e continua no app.
 
 ### Regras de segurança
 
@@ -72,13 +72,15 @@ Depois disso, `SIX7PAY_CHECKOUT` foi para `on` em produção.
 - A consulta devolve `establishment.id`. A Mentra só aceita a transação quando ele é igual a `SIX7PAY_ESTABLISHMENT`.
 - `GET /paytime/dashboard/transactions`, que o guia descreve como exclusiva do estabelecimento, também lista transações do estabelecimento **335886**. Reporte esse vazamento à Six7Pay. Por isso a conciliação filtra por `SIX7PAY_ESTABLISHMENT`.
 
-## Cartão de crédito: teste grátis de 30 dias e renovação automática (26/11/2026)
+## Cartão de crédito: teste grátis de 7 dias e renovação automática (26/11/2026)
 
-Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migração `0018_card_trial.sql`. Ligado por `SIX7PAY_CARD=on` (`vars` do Worker).
+Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card_trial.sql` e `0022_planos.sql`. Ligado por `SIX7PAY_CARD=on` (`vars` do Worker).
 
-- **Teste grátis:** conta nova, sem pagamento anterior, cadastra o cartão em Planos e autoriza a renovação automática. Ganha 30 dias (`LEGAL.trialDays`). Um teste por conta, por cartão e por CPF (`trial_claims`, só HMAC, apagado após 2 anos).
+- **Teste grátis:** conta nova, sem pagamento anterior, cadastra o cartão em Planos e autoriza a renovação automática. Escolhe o plano que começa depois e ganha 7 dias do Completo (`LEGAL.trialDays`), com até 400 respostas no app e 100 no WhatsApp. Um teste por conta, por cartão e por CPF (`trial_claims`, só HMAC, apagado após 2 anos).
 - **Verificação do cartão:** a Six7Pay só devolve o token numa cobrança real. O Worker cobra R$ 1,00 (`CREDIT`, `create_token: true`, `Idempotency-Key: mentra-cv-<id>`) e estorna na hora (`estorno-cv-<id>`). Estorno não confirmado fica `reversal_pending` em `card_verifications` e o cron tenta de novo. Verificação sem resposta é procurada pela referência e estornada se tiver sido aprovada.
-- **Cobrança:** no fim de cada período (2 h antes), o cron cobra o plano pelo token, com o mesmo pedido do PIX (`six7pay_orders.method='card'`). Por isso estorno, arrependimento (7 dias após cada cobrança), retenção após exclusão e /admin valem para o cartão. Preço: promocional no primeiro período pago, regular depois.
+- **Aviso:** a partir do 5º dia, a tela Hoje e Planos mostram o plano, o valor e a data da cobrança. Pelo WhatsApp, o aviso acompanha uma única resposta (`trial_notice_at`). O servidor ainda não envia e-mail.
+- **Trocar de plano:** `POST /api/card/plan` guarda a escolha em `renewal_offer`, sem cobrar na hora.
+- **Cobrança:** no teste, só depois que os 7 dias terminam. Nas renovações, até 2 h antes do fim do período. O cron cobra o plano pelo token, com o mesmo pedido do PIX (`six7pay_orders.method='card'`). Por isso estorno, arrependimento (7 dias após cada cobrança), retenção após exclusão e /admin valem para o cartão.
 - **Recusa:** novas tentativas em 1, 2 e 3 dias (`renewal_retry_days`). Depois disso para, e a pessoa vê o aviso em Planos e no pop-up. Trocar o cartão ou pagar PIX zera as tentativas.
 - **Cancelar:** Planos ou Meu espaço → Cancelar renovação automática (`POST /api/card/renewal`), ou remover o cartão (`DELETE /api/card`). Nada mais é cobrado; o acesso vai até o fim do período.
 - **Sem direito ao teste** (já pagou antes): "Assinar com cartão" (`POST /api/card` com `plan`) cobra o plano na hora e liga a renovação.
@@ -91,7 +93,7 @@ Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migração `0018_card_
 | `SIX7PAY_CARD` | `vars` do Worker | `on` liga o cartão |
 | `CARD_FINGERPRINT_SECRET` | segredo do Worker | chave do HMAC de cartão e CPF (sem ela, usa a chave da Six7Pay) |
 
-**Primeiro teste real:** com um cartão próprio, faça o cadastro do teste grátis em produção. Confira a cobrança de R$ 1,00 e o estorno na fatura e no painel da Six7Pay, e se o cartão aparece em Planos. A primeira renovação real acontece 30 dias depois.
+**Primeiro teste real:** com um cartão próprio, faça o cadastro do teste grátis em produção. Confira a cobrança de R$ 1,00 e o estorno na fatura e no painel da Six7Pay, e se o cartão aparece em Planos. A primeira renovação real acontece quando os 7 dias terminam.
 
 ## Ainda não implementado
 

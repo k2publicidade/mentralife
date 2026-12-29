@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/worker.mjs';
 import {integrationDB} from './fixtures/integration-db.mjs';
-import {cardRenewals,luhn,validCpf,cardBrand,parseCard} from '../server/card.mjs';
+import {loadPlans} from '../server/catalog.mjs';
+import {handleMessage} from '../server/whatsapp-gateway.mjs';
+import {billingInfo,trialEndingText,cardRenewals,luhn,validCpf,cardBrand,parseCard} from '../server/card.mjs';
 
 const KEY='ssp_test_'+'0'.repeat(40),DAY=86400000,origin='https://site.example.test',backend='https://worker.example.test',secret='a'.repeat(64);
 const NUMBER='4111111111111111',CPF='52998224725';
-const form=(over={})=>({plan:'essencial',acceptTerms:true,authorizeRenewal:true,
+const form=(over={})=>({plan:'completo_mensal',acceptTerms:true,authorizeRenewal:true,
  card:{number:'4111 1111 1111 1111',holderName:'Ana Souza',expMonth:12,expYear:2030,cvv:'123'},
  client:{name:'Ana Souza',cpf:'529.982.247-25',phone:'(21) 98214-3394',address:{zip:'22775-042',street:'Rua Carlos Machado',number:'152',neighborhood:'Barra Olímpica',city:'Rio de Janeiro',state:'RJ'}},...over});
 
@@ -14,7 +16,7 @@ function setup(t){
  const DB=integrationDB();t.after(()=>DB.sql.close());
  const env={DB,PUBLIC_ORIGIN:origin,VERCEL_ORIGIN_SECRET:secret,SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_CARD:'on',SIX7PAY_ESTABLISHMENT:'440627'};
  const call=async(path,data,cookie,method)=>{const r=await worker.fetch(new Request(backend+'/api/'+path,{method:method||(data?'POST':'GET'),headers:{Origin:origin,'x-mentra-origin-secret':secret,'x-vercel-forwarded-for':'203.0.113.7',...(cookie?{Cookie:cookie}:{})},body:data?JSON.stringify(data):undefined}),env);return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};};
- const signup=async(email='ana@example.test')=>{const r=await call('register',{name:'Ana Souza',email,password:'synthetic-card-password',plan:'essencial',acceptTerms:true});assert.equal(r.status,200,JSON.stringify(r.body));return {...r,id:r.body.user.id};};
+ const signup=async(email='ana@example.test')=>{const r=await call('register',{name:'Ana Souza',email,password:'synthetic-card-password',plan:'completo_mensal',acceptTerms:true});assert.equal(r.status,200,JSON.stringify(r.body));return {...r,id:r.body.user.id};};
  return {DB,env,call,signup};
 }
 // Six7Pay falsa: guarda cada chamada (sem o corpo do cartão nos logs do teste) e responde conforme o cenário.
@@ -46,7 +48,7 @@ test('validação do cartão, CPF e bandeira',()=>{
   assert.throws(()=>parseCard(form(bad),{name:'Ana',email:'a@b'},new Date('2026-11-26')),e=>e.status===400,JSON.stringify(bad).slice(0,60));
 });
 
-test('cartão verificado com R$ 1,00 estornado libera 30 dias grátis com renovação; o número nunca é gravado',async t=>{
+test('cartão verificado com R$ 1,00 estornado libera 7 dias grátis com renovação; o número nunca é gravado',async t=>{
  const {DB,call,signup}=setup(t),user=await signup(),calls=six7pay(t);
  const r=await call('card/trial',form(),user.cookie);
  assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.card.last4,'1111');assert.equal(r.body.card.brand,'Visa');
@@ -55,7 +57,7 @@ test('cartão verificado com R$ 1,00 estornado libera 30 dias grátis com renova
  assert.equal(charge.body.client.document,CPF);assert.equal(charge.body.client.email,'ana@example.test');assert.equal(charge.body.client.address.zip_code,'22775042');
  assert.ok(calls.some(c=>/\/reversal$/.test(c.path)&&c.body.amount===100&&/^estorno-cv-/.test(c.key)),'verificação estornada');
  const sub=DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(user.id);
- assert.equal(sub.status,'active');assert.equal(sub.auto_renew,1);assert.ok(Math.abs(sub.current_period_end-(Date.now()+30*DAY))<60000);assert.equal(sub.trial_ends_at,sub.current_period_end);
+ assert.equal(sub.status,'active');assert.equal(sub.auto_renew,1);assert.ok(Math.abs(sub.current_period_end-(Date.now()+7*DAY))<60000);assert.equal(sub.offer,'completo_mensal');assert.equal(sub.plan,'plus');assert.equal(sub.trial_ends_at,sub.current_period_end);
  assert.equal(DB.sql.prepare('SELECT token FROM payment_methods WHERE user_id=?').get(user.id).token,'tok_abc123456789');
  assert.equal(DB.sql.prepare("SELECT status FROM card_verifications").get().status,'reversed');
  // Nenhuma tabela guarda o número do cartão, o CVV ou o CPF em texto.
@@ -63,7 +65,7 @@ test('cartão verificado com R$ 1,00 estornado libera 30 dias grátis com renova
   for(const row of DB.sql.prepare(`SELECT * FROM "${name}"`).all()){const dump=JSON.stringify(row);assert.ok(!dump.includes(NUMBER),name);assert.ok(!dump.includes('"123"'),name);if(name!=='payment_methods')assert.ok(!dump.includes(CPF),name);}
  const me=await call('me',null,user.cookie);
  assert.equal(me.body.billing.inTrial,true);assert.equal(me.body.billing.autoRenew,true);assert.equal(me.body.billing.card.last4,'1111');
- assert.equal(me.body.billing.nextCharge.cents,6700);assert.equal(me.body.billing.nextCharge.promotional,true);assert.equal(me.body.billing.trialEligible,false);
+ assert.equal(me.body.billing.nextCharge.cents,9990);assert.equal(me.body.billing.nextCharge.at,sub.trial_ends_at);assert.equal(me.body.billing.notice,null);assert.deepEqual(me.body.usage.limits,{app:400,whatsapp:100,futureMonthly:0});assert.equal(me.body.billing.trialEligible,false);
  // Segundo pedido de teste na mesma conta: recusado sem nova cobrança.
  const before=calls.length;assert.equal((await call('card/trial',form(),user.cookie)).status,409);assert.equal(calls.length,before);
 });
@@ -88,20 +90,20 @@ test('cartão recusado ou sem autorização de renovação não libera nada',asy
  assert.equal(calls.length,before,'dados inválidos não chegam à Six7Pay');
 });
 
-test('no fim do teste a renovação cobra o plano pelo token e soma o período; depois cobra o preço normal',async t=>{
+test('no fim do teste a renovação cobra o plano pelo token e soma o período; antes do fim não cobra nada',async t=>{
  const {DB,env,call,signup}=setup(t),user=await signup(),calls=six7pay(t);
  await call('card/trial',form(),user.cookie);
- const end=Date.now()+3600000;DB.sql.prepare('UPDATE subscriptions SET current_period_end=? WHERE user_id=?').run(end,user.id);
- await cardRenewals(env);
+ const end=DB.sql.prepare('SELECT trial_ends_at t FROM subscriptions WHERE user_id=?').get(user.id).t;
+ // Uma hora antes do fim ainda é teste grátis: nenhuma cobrança.
+ await cardRenewals(env,end-3600000);assert.equal(calls.filter(c=>c.body?.card?.token).length,0);
+ await cardRenewals(env,end+1);
  const charge=calls.find(c=>c.body?.card?.token);
- assert.equal(charge.body.amount,6700);assert.deepEqual(charge.body.card,{token:'tok_abc123456789'});assert.equal(charge.body.client.document,CPF);
- const order=DB.sql.prepare("SELECT * FROM six7pay_orders WHERE method='card'").get();assert.equal(order.status,'paid');assert.equal(order.amount,6700);assert.equal(order.promotional,1);
- const sub=DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(user.id);assert.equal(sub.current_period_end,end+30*DAY);assert.equal(sub.renewal_attempts,0);
- // Cron de novo antes do vencimento: nada é cobrado.
- const count=calls.length;await cardRenewals(env);assert.equal(calls.length,count);
- // Próximo período: preço normal.
- DB.sql.prepare('UPDATE subscriptions SET current_period_end=? WHERE user_id=?').run(Date.now()+60000,user.id);await cardRenewals(env);
- assert.equal(calls.filter(c=>c.body?.card?.token).at(-1).body.amount,9990);
+ assert.equal(charge.body.amount,9990);assert.deepEqual(charge.body.card,{token:'tok_abc123456789'});assert.equal(charge.body.client.document,CPF);
+ const order=DB.sql.prepare("SELECT * FROM six7pay_orders WHERE method='card'").get();assert.equal(order.status,'paid');assert.equal(order.amount,9990);assert.equal(order.offer,'completo_mensal');
+ const sub=DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(user.id);assert.equal(sub.current_period_end,end+1+30*DAY);assert.equal(sub.renewal_attempts,0);
+ // Cron de novo antes do vencimento: nada é cobrado. Nas renovações, a cobrança sai até 2 h antes.
+ const count=calls.length;await cardRenewals(env,end+DAY);assert.equal(calls.length,count);
+ await cardRenewals(env,sub.current_period_end-3600000);assert.equal(calls.filter(c=>c.body?.card?.token).length,2);
  // A renovação no cartão entra no direito de arrependimento como qualquer pagamento.
  const w=await call('six7pay/withdraw',{confirm:true},user.cookie);assert.equal(w.status,200,JSON.stringify(w.body));
 });
@@ -124,6 +126,7 @@ test('renovação recusada tenta de novo em 1, 2 e 3 dias e depois para; cancela
  const other=setup(t),u2=await other.signup('c@example.test');t.mock.restoreAll();const c2=six7pay(t);
  await other.call('card/trial',form({card:{...form().card,number:'5555666677778884'},client:{...form().client,cpf:'11144477735'}}),u2.cookie);
  assert.equal((await other.call('card/renewal',{autoRenew:false},u2.cookie)).status,200);
+ assert.equal((await other.call('me',null,u2.cookie)).body.billing.nextCharge,null);
  other.DB.sql.prepare('UPDATE subscriptions SET current_period_end=? WHERE user_id=?').run(Date.now()-1,u2.id);await cardRenewals(other.env);
  assert.equal(c2.filter(c=>c.body?.card?.token).length,0);
  assert.equal((await other.call('card',null,u2.cookie,'DELETE')).status,200);assert.equal(other.DB.sql.prepare('SELECT COUNT(*) n FROM payment_methods').get().n,0);
@@ -148,11 +151,89 @@ test('quem já pagou antes não ganha teste: "Assinar com cartão" cobra o plano
  DB.sql.prepare("INSERT INTO payment_events(event_id,user_id,payload,created_at) VALUES('old',?,'{}',0)").run(user.id);
  const me=await call('me',null,user.cookie);assert.equal(me.body.billing.trialEligible,false);
  assert.equal((await call('card/trial',form(),user.cookie)).status,409);
- const r=await call('card',form({plan:'essencial'}),user.cookie);assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.charged,true);
+ const r=await call('card',form({plan:'completo_mensal'}),user.cookie);assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.charged,true);
  assert.equal(calls.filter(c=>c.body?.card?.token).at(-1).body.amount,9990,'preço normal: já pagou antes');
  const sub=DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(user.id);
  assert.equal(sub.status,'active');assert.equal(sub.auto_renew,1);assert.ok(sub.current_period_end>Date.now()+29*DAY);assert.equal(sub.trial_ends_at,null);
  // Sem plano escolhido e sem acesso ativo, nada é cobrado.
  const other=setup(t),u2=await other.signup('d@example.test');
  assert.equal((await other.call('card',form({plan:undefined,card:{...form().card,number:'5555666677778884'}}),u2.cookie)).status,400);
+});
+
+test('aviso do 5º dia: data, valor e plano no app, e uma única vez junto da resposta do WhatsApp',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup();six7pay(t);
+ await call('card/trial',form({plan:'essencial_anual'}),user.cookie);
+ const plans=(await loadPlans(DB)).plans,person={id:user.id,name:'Ana Souza'},end=DB.sql.prepare('SELECT trial_ends_at t FROM subscriptions').get().t;
+ const early=end-4*DAY,fifth=end-3*DAY;
+ assert.equal((await billingInfo(env,person,plans,early)).notice,null);assert.equal(await trialEndingText(DB,person,plans,early),null);
+ const info=await billingInfo(env,person,plans,fifth);assert.deepEqual(info.notice,{kind:'trial',at:end,renews:true});assert.equal(info.nextCharge.cents,49900);
+ const text=await trialEndingText(DB,person,plans,fifth);assert.match(text,/^Ana, seu teste grátis termina em \d\d\/\d\d\/\d{4}\. Depois, o plano Essencial continua por R\$\s499,00 por ano\./);
+ assert.equal(await trialEndingText(DB,person,plans,fifth+DAY),null,'uma vez só');
+ // Quem cancelou não recebe aviso de cobrança no WhatsApp.
+ DB.sql.prepare('UPDATE subscriptions SET auto_renew=0,trial_notice_at=NULL').run();assert.equal(await trialEndingText(DB,person,plans,fifth),null);
+ assert.equal((await billingInfo(env,person,plans,fifth)).notice.renews,false);
+ // Anual já pago: aviso 30 dias antes de renovar.
+ DB.sql.prepare('UPDATE subscriptions SET auto_renew=1,current_period_end=?').run(end+365*DAY);
+ assert.equal((await billingInfo(env,person,plans,end+334*DAY)).notice,null);assert.equal((await billingInfo(env,person,plans,end+335*DAY)).notice.kind,'annual');
+});
+
+test('trocar de plano: no teste muda a primeira cobrança; com plano pago vale na próxima, sem mexer nos dias atuais',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup(),calls=six7pay(t),choose=(plan,extra={})=>call('card/plan',{plan,authorizeRenewal:true,...extra},user.cookie);
+ assert.equal((await choose('essencial_mensal')).status,409,'sem cartão');
+ await call('card/trial',form(),user.cookie);
+ assert.equal((await choose('premium_mensal')).status,400,'fora da venda');assert.equal((await choose('essencial_mensal',{authorizeRenewal:false})).status,400);
+ assert.equal((await choose('essencial_mensal')).status,200);
+ let me=(await call('me',null,user.cookie)).body;assert.equal(me.billing.nextCharge.cents,4990);assert.equal(me.billing.inTrial,true);assert.equal(me.usage.limits.whatsapp,100,'o teste segue com o Completo');
+ const end=me.billing.trialEndsAt;await cardRenewals(env,end+1);
+ let sub=DB.sql.prepare('SELECT * FROM subscriptions').get();assert.equal(sub.offer,'essencial_mensal');
+ // Já no plano pago (fim do teste no passado).
+ DB.sql.prepare('UPDATE subscriptions SET trial_ends_at=1').run();
+ const change=await choose('completo_mensal');assert.equal(change.status,200);assert.equal(change.body.startsAt,sub.current_period_end);
+ me=(await call('me',null,user.cookie)).body;assert.equal(me.subscription.plan,'essencial_mensal');assert.equal(me.usage.limits.whatsapp,0);assert.equal(me.billing.nextCharge.cents,9990);
+ await cardRenewals(env,sub.current_period_end-1000);
+ sub=DB.sql.prepare('SELECT * FROM subscriptions').get();assert.equal(sub.offer,'completo_mensal');assert.equal(sub.renewal_offer,null);
+ assert.deepEqual(calls.filter(c=>c.body?.card?.token).map(c=>c.body.amount),[4990,9990]);
+});
+
+test('quem assinou antes não é cobrado sem escolher um plano novo',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup(),calls=six7pay(t);
+ await call('card/trial',form(),user.cookie);
+ // Assinante anterior: anual em vigor, renovação automática ligada, sem oferta.
+ const end=Date.now()+DAY;DB.sql.prepare("UPDATE subscriptions SET plan='premium',offer=NULL,trial_ends_at=NULL,current_period_end=?").run(end);
+ let me=(await call('me',null,user.cookie)).body;assert.equal(me.billing.nextCharge,null);assert.equal(me.billing.notice.kind,'legacy');assert.equal(me.usage.limits.app,2000);
+ await cardRenewals(env,end+1);assert.equal(calls.filter(c=>c.body?.card?.token).length,0);
+ assert.equal((await call('card/renewal',{autoRenew:true},user.cookie)).status,409);
+ // Escolhe: vale ao fim do período contratado.
+ assert.equal((await call('card/plan',{plan:'essencial_mensal',authorizeRenewal:true},user.cookie)).body.startsAt,end);
+ await cardRenewals(env,end+1);assert.equal(calls.filter(c=>c.body?.card?.token).at(-1).body.amount,4990);
+ // Sem acesso ativo, a escolha cobra na hora.
+ DB.sql.prepare("UPDATE subscriptions SET offer=NULL,current_period_end=?").run(Date.now()-DAY);
+ const now=await call('card/plan',{plan:'completo_mensal',authorizeRenewal:true},user.cookie);assert.equal(now.status,200,JSON.stringify(now.body));assert.equal(now.body.charged,true);
+ assert.equal(DB.sql.prepare('SELECT offer FROM subscriptions').get().offer,'completo_mensal');
+});
+
+test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, aviso, cobrança e limites do plano',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup(),payments=six7pay(t),pay=globalThis.fetch;
+ Object.assign(env,{DEEPSEEK_API_KEY:'x'});
+ t.mock.method(globalThis,'fetch',async(url,options)=>String(url).includes('deepseek')?Response.json({choices:[{finish_reason:'stop',message:{content:'ok'}}]}):pay(url,options));
+ const chat=()=>call('chat',{messages:[{role:'user',content:'Oi'}]},user.cookie);
+ assert.equal((await chat()).status,403,'sem cartão, sem teste');
+ assert.equal((await call('card/trial',form({plan:'essencial_mensal'}),user.cookie)).status,200);
+ assert.equal((await chat()).body.usage.app,1);
+ const plans=(await loadPlans(DB)).plans,end=DB.sql.prepare('SELECT trial_ends_at t FROM subscriptions').get().t;let n=0;
+ DB.sql.prepare('INSERT INTO whatsapp_links(user_id,phone,linked_at) VALUES(?,?,0)').run(user.id,'5521900000000');
+ const whatsapp=()=>handleMessage(env,{id:'m'+(++n),from:'5521900000000',timestamp:Date.now(),kind:'text',text:'Oi'},plans);
+ assert.equal(await whatsapp(),'ok');
+ // Sexto dia: a resposta leva o aviso uma vez.
+ DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()+2*DAY,Date.now()+2*DAY);
+ assert.match(await whatsapp(),/^ok\n\nAna, seu teste grátis termina em .*R\$\s49,90 por mês/);assert.equal(await whatsapp(),'ok');
+ DB.sql.prepare('UPDATE plan_usage SET whatsapp=100,app=400').run();
+ assert.match(await whatsapp(),/100 respostas de WhatsApp do teste grátis/);assert.equal(await whatsapp(),null);
+ const full=await chat();assert.equal(full.status,429);assert.match(full.body.error,/teste grátis/);
+ // Fim do teste: cobra o Essencial, os limites passam a ser os dele e o WhatsApp para.
+ DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()-1,Date.now()-1);
+ assert.equal((await chat()).status,403);await cardRenewals(env);
+ assert.equal(payments.filter(c=>c.body?.card?.token).at(-1).body.amount,4990);
+ const after=await chat();assert.equal(after.body.usage.app,1);assert.deepEqual(after.body.usage.limits,{app:500,whatsapp:0,futureMonthly:0});
+ assert.match(await whatsapp(),/não inclui/);assert.equal(await whatsapp(),null);assert.ok(end);
 });

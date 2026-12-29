@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import worker from '../server/worker.mjs';
+import {DEFAULT_OFFERS} from '../server/catalog.mjs';
 
 function database(){
  const sql=new DatabaseSync(':memory:');
@@ -47,8 +48,8 @@ function stub(t,handlers){
 }
 
 const DAY=86400000;
-for(const [plan,amount,regular,days] of [['essencial',6700,9990,30],['plus',14700,19990,90],['premium',29700,49990,365]])
-test(`Six7Pay PIX (${plan}): 1º pagamento promocional, ${days} dias, não duplica e ativa só depois de PAID`,async t=>{
+for(const [plan,amount,days] of [['essencial_mensal',4990,30],['essencial_anual',49900,365],['completo_mensal',9990,30]])
+test(`Six7Pay PIX (${plan}): preço do catálogo, ${days} dias, não duplica e ativa só depois de PAID`,async t=>{
  const {env,call,cookie,me,age}=await setup(t);
  assert.equal((await call('six7pay/checkout',{plan})).status,401);
  let status='PENDING',paidAmount=amount,establishment=440627;
@@ -71,13 +72,14 @@ test(`Six7Pay PIX (${plan}): 1º pagamento promocional, ${days} dias, não dupli
  assert.equal(first.order.status,'pending');
  assert.equal(first.order.amount,amount);
  assert.equal(first.order.days,days);
- assert.equal(first.order.promotional,true);
+ assert.equal(first.order.promotional,false);
+ assert.equal(first.order.plan,plan);
  assert.equal(first.order.pixCode,EMV);
  assert.equal(first.order.qrImage,PNG);
  const again=await (await call('six7pay/checkout',{plan},cookie)).json();
  assert.equal(again.order.id,first.order.id);
  assert.equal(calls.filter(c=>c.method==='POST').length,1,'um pedido aberto nunca gera uma segunda cobrança');
- const other=plan==='essencial'?'plus':'essencial';
+ const other=plan==='essencial_mensal'?'completo_mensal':'essencial_mensal';
  assert.equal((await call('six7pay/checkout',{plan:other},cookie)).status,409);
  // Status checks are throttled per order.
  const before=calls.length;
@@ -103,14 +105,8 @@ test(`Six7Pay PIX (${plan}): 1º pagamento promocional, ${days} dias, não dupli
  await call('six7pay/order',null,cookie);
  await worker.scheduled({},env);
  assert.deepEqual((await me()).subscription,active,'confirmação repetida não estende o período');
- // After a paid order the promotion is gone: renewing costs the regular price.
- const priced=(await me()).plans.find(p=>p.id===plan);
- assert.equal(priced.chargeCents,regular);assert.equal(priced.promotional,false);
- paidAmount=regular;status='PENDING';txid='6aa5d6ac5f5fc577ba661799';
- const renewal=await (await call('six7pay/checkout',{plan,amount:amount},cookie)).json();
- assert.equal(renewal.order.amount,regular,'segundo pagamento a preço cheio');
- assert.equal(renewal.order.promotional,false);
- assert.equal(calls.filter(c=>c.method==='POST').at(-1).body.amount,regular);
+ // Fora da venda ou desconhecido: nunca gera cobrança.
+ for(const id of ['premium_mensal','completo_anual','essencial','x'])assert.equal((await call('six7pay/checkout',{plan:id},cookie)).status,400,id);
 });
 
 test('Six7Pay: resposta incerta (202) nunca é reenviada e é conciliada pelo reference_id no cron',async t=>{
@@ -119,14 +115,14 @@ test('Six7Pay: resposta incerta (202) nunca é reenviada e é conciliada pelo re
  const calls=stub(t,[
   [/^POST \/paytime\/transactions$/,({body})=>{reference=body.reference_id;return Response.json({status:'UNKNOWN'},{status:202});}],
   [/^GET \/paytime\/dashboard\/transactions$/,()=>Response.json({total:2,data:[
-   {reference_id:reference,establishment_id:'335886',paytime_id:'ffffffffffffffffffffffff',status:'PAID',amount:6700},
-   {reference_id:reference,establishment_id:'440627',paytime_id:TX,status:'PAID',amount:6700}]})],
-  [/^GET \/paytime\/transactions\/6aa5d6ac5f5fc577ba661748$/,()=>Response.json({_id:TX,status:'PAID',amount:6700})]
+   {reference_id:reference,establishment_id:'335886',paytime_id:'ffffffffffffffffffffffff',status:'PAID',amount:4990},
+   {reference_id:reference,establishment_id:'440627',paytime_id:TX,status:'PAID',amount:4990}]})],
+  [/^GET \/paytime\/transactions\/6aa5d6ac5f5fc577ba661748$/,()=>Response.json({_id:TX,status:'PAID',amount:4990})]
  ]);
- const first=await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json();
+ const first=await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json();
  assert.equal(first.order.status,'unknown');
  assert.equal(first.order.pixCode,null);
- const again=await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json();
+ const again=await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json();
  assert.equal(again.order.id,first.order.id);
  assert.equal(calls.filter(c=>c.method==='POST').length,1);
  // The cron finds the attempt by its unique reference, never by sending it again.
@@ -146,19 +142,19 @@ test('Six7Pay: recusa definitiva libera nova tentativa; chave sem SIX7PAY_CHECKO
  stub(t,[
   [/^POST \/paytime\/transactions$/,()=>fail
    ?Response.json({error:{code:'PAYTIME_ERROR',message:'Falha',requestId:'46fdfa1a-749e-4558-8168-0e0bf30fdaa0'}},{status:422})
-   :Response.json({_id:TX,status:'PENDING',amount:6700})],
+   :Response.json({_id:TX,status:'PENDING',amount:4990})],
   [/^GET \/paytime\/transactions\/[^/]+\/qrcode$/,()=>Response.json({qrcode:{emv:EMV}})]
  ]);
- const refused=await call('six7pay/checkout',{plan:'essencial'},cookie);
+ const refused=await call('six7pay/checkout',{plan:'essencial_mensal'},cookie);
  assert.equal(refused.status,502);
  assert.equal(DB.sql.prepare('SELECT status FROM six7pay_orders').get().status,'failed');
  fail=false;
- const retry=await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json();
+ const retry=await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json();
  assert.equal(retry.order.pixCode,EMV);
  assert.equal(retry.order.qrImage,null);
  env.SIX7PAY_CHECKOUT='off';
  assert.equal((await (await call('plans')).json()).paymentsConfigured,false);
- assert.equal((await call('six7pay/checkout',{plan:'plus'},cookie)).status,503);
+ assert.equal((await call('six7pay/checkout',{plan:'completo_mensal'},cookie)).status,503);
 });
 
 test('Six7Pay: estorno pelo admin devolve uma vez e retira os dias do pedido; estorno feito na Six7Pay é detectado',async t=>{
@@ -174,7 +170,7 @@ test('Six7Pay: estorno pelo admin devolve uma vez e retira os dias do pedido; es
   [/^GET \/paytime\/transactions\/[^/]+$/,({path})=>Response.json({status,establishment:{id:440627},amount:charged[path.split('/').pop()]-3,original_amount:charged[path.split('/').pop()]})],
   [/^GET \/paytime\/establishments\/balance$/,()=>Response.json({total_balance:2697,blocked_balance:2697,balance:0})]
  ]);
- const {order}=await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json();
+ const {order}=await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json();
  status='PAID';age(20000);await call('six7pay/order',null,cookie);
  assert.equal((await me()).subscription.status,'active');
  assert.equal((await call('admin/payments',null,cookie)).status,403,'só admin vê pagamentos');
@@ -184,15 +180,15 @@ test('Six7Pay: estorno pelo admin devolve uma vez e retira os dias do pedido; es
  const refund=await call('admin/payments/refund',{orderId:order.id,confirm:true},adminCookie);
  assert.equal(refund.status,200);
  const reversal=calls.find(c=>c.path.endsWith('/reversal'));
- assert.deepEqual(reversal.body,{amount:6700},'estorna o valor promocional cobrado');
+ assert.deepEqual(reversal.body,{amount:4990},'estorna o valor cobrado');
  assert.equal(reversal.headers['Idempotency-Key'],'estorno-'+order.id);
  assert.equal((await me()).subscription.status,'canceled');
  assert.equal((await call('admin/payments/refund',{orderId:order.id,confirm:true},adminCookie)).status,409);
  assert.equal(calls.filter(c=>c.path.endsWith('/reversal')).length,1);
  // A second purchase refunded directly in the Six7Pay panel is picked up by the cron.
  status='PENDING';
- const second=(await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json()).order;
- assert.equal(second.amount,9990,'um pagamento estornado ainda conta como já pago');
+ const second=(await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json()).order;
+ assert.equal(second.amount,4990);
  status='PAID';age(20000);await call('six7pay/order',null,cookie);
  assert.equal((await me()).subscription.status,'active');
  status='REFUNDED';
@@ -213,66 +209,65 @@ test('Six7Pay: renovação antecipada soma dias ao fim da vigência; pedido mant
   [/^GET \/paytime\/transactions\/[^/]+$/,({path})=>Response.json({status,establishment:{id:440627},original_amount:charged[path.split('/').pop()]})]
  ]);
  const pay=async()=>{status='PAID';age(20000);const r=(await (await call('six7pay/order',null,cookie)).json()).order;status='PENDING';return r;};
- // Visitors and new accounts see the promotional price; the regular one comes along.
- const anon=(await (await call('plans')).json()).plans;
- assert.deepEqual(anon.map(p=>[p.name,p.days,p.regularPriceCents,p.promoPriceCents,p.chargeCents,p.promotional,p.monthlyRequests]),
-  [['Mensal',30,9990,6700,6700,true,2000],['Trimestral',90,19990,14700,14700,true,2000],['Anual',365,49990,29700,29700,true,2000]]);
- assert.equal((await me()).plans[0].chargeCents,6700);
- // First payment: Mensal, promotional, 30 days from now.
- const first=(await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json()).order;
- assert.equal(first.amount,6700);
+ // A página inicial recebe só o que está à venda e não mostra o número de respostas do WhatsApp.
+ const anon=(await (await call('plans')).json());
+ assert.deepEqual(anon.plans.map(p=>[p.id,p.days,p.priceCents,p.appMonthly,p.whatsapp,p.whatsappMonthly]),
+  [['essencial_mensal',30,4990,500,false,undefined],['essencial_anual',365,49900,500,false,undefined],['completo_mensal',30,9990,1700,true,undefined]]);
+ const first=(await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json()).order;
+ assert.equal(first.amount,4990);
  assert.equal((await pay()).status,'paid');
  const end1=(await me()).subscription.current_period_end;
  assert.ok(Math.abs(end1-(Date.now()+30*DAY))<60000);
- // Logged-in /api/plans now shows only regular prices for this person.
- const mine=(await (await call('plans',null,cookie)).json()).plans;
- assert.deepEqual(mine.map(p=>[p.chargeCents,p.promotional]),[[9990,false],[19990,false],[49990,false]]);
- // Early renewal with Trimestral while active: regular price, 90 days added after the current end.
- const second=(await (await call('six7pay/checkout',{plan:'plus'},cookie)).json()).order;
- assert.equal(second.amount,19990);assert.equal(second.days,90);assert.equal(second.promotional,false);
+ // Outro plano com dias pagos ainda valendo: o PIX não converte esses dias.
+ const blocked=await call('six7pay/checkout',{plan:'completo_mensal'},cookie);assert.equal(blocked.status,409);assert.match((await blocked.json()).error,/vai até/);
+ // Mesmo plano, agora anual: soma 365 dias ao fim atual.
+ const second=(await (await call('six7pay/checkout',{plan:'essencial_anual'},cookie)).json()).order;
+ assert.equal(second.amount,49900);assert.equal(second.days,365);
  // The catalog changes after the order was created: confirmation still grants what was sold.
- const changed=structuredClone((await me()).plans).map(({regularPriceCents,chargeCents,promotional,...p})=>({...p,days:7}));
- DB.sql.prepare("INSERT INTO product_settings(key,value,updated_at) VALUES('plans',?,?)").run(JSON.stringify(changed),Date.now());
+ DB.sql.prepare("INSERT INTO product_settings(key,value,updated_at) VALUES('offers',?,?)").run(JSON.stringify(DEFAULT_OFFERS.map(o=>({...o,priceCents:12345}))),Date.now());
  assert.equal((await pay()).status,'paid');
  const sub=(await me()).subscription;
- assert.equal(sub.plan,'plus');
- assert.ok(Math.abs(sub.current_period_end-(end1+90*DAY))<60000,'estende a partir do fim da vigência atual, não de hoje');
- DB.sql.prepare("DELETE FROM product_settings WHERE key='plans'").run();
+ assert.equal(sub.plan,'essencial_anual');
+ assert.ok(Math.abs(sub.current_period_end-(end1+365*DAY))<60000,'estende a partir do fim da vigência atual, não de hoje');
+ DB.sql.prepare("DELETE FROM product_settings WHERE key='offers'").run();
  // Expired access: the next period starts now, not from the old end date.
  DB.sql.prepare('UPDATE subscriptions SET current_period_end=?').run(Date.now()-5*DAY);
- const third=(await (await call('six7pay/checkout',{plan:'premium'},cookie)).json()).order;
- assert.equal(third.amount,49990);
+ const third=(await (await call('six7pay/checkout',{plan:'completo_mensal'},cookie)).json()).order;
+ assert.equal(third.amount,9990);
  await pay();
- assert.ok(Math.abs((await me()).subscription.current_period_end-(Date.now()+365*DAY))<60000);
+ assert.ok(Math.abs((await me()).subscription.current_period_end-(Date.now()+30*DAY))<60000);
  const events=DB.sql.prepare("SELECT json_extract(payload,'$.days') d,json_extract(payload,'$.promotional') p FROM payment_events ORDER BY created_at").all().map(r=>[r.d,r.p]);
- assert.deepEqual(events,[[30,1],[90,0],[365,0]]);
+ assert.deepEqual(events,[[30,0],[365,0],[30,0]]);
 });
 
-test('Six7Pay: quem pagou nos planos antigos paga o valor regular; acesso liberado sem prazo não compra',async t=>{
+test('Six7Pay: plano anterior em vigor não é convertido e PIX antigo em aberto vale como vendido; acesso liberado sem prazo não compra',async t=>{
  const {DB,call,cookie,me}=await setup(t);
  const calls=stub(t,[
-  [/^POST \/paytime\/transactions$/,({body})=>Response.json({_id:TX,status:'PENDING',establishment:{id:440627},original_amount:body.amount,emv:EMV})],
-  [/^GET \/paytime\/transactions\/[^/]+\/qrcode$/,()=>Response.json({qrcode:PNG})]
+  [/^POST \/paytime\/transactions$/,({body})=>Response.json({_id:TX.replace('6aa','7bb'),status:'PENDING',establishment:{id:440627},original_amount:body.amount,emv:EMV})],
+  [/^GET \/paytime\/transactions\/[^/]+\/qrcode$/,()=>Response.json({qrcode:PNG})],
+  [/^GET \/paytime\/transactions\/[^/]+$/,()=>Response.json({_id:TX,status:'PAID',original_amount:19990,establishment:{id:440627}})]
  ]);
  const userId=(await me()).user.id;
- // An order paid before periods existed (R$ 27, no days column).
- DB.sql.prepare("INSERT INTO six7pay_orders(id,user_id,plan,amount,status,created_at,expires_at,transaction_id,paid_at) VALUES('a'||hex(randomblob(12)),?,'essencial',2700,'paid',?,?,'6aa5d6ac5f5fc577ba66aaaa',?)").run(userId,1,2,3);
- assert.equal((await me()).plans[0].chargeCents,9990);
- const order=(await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json()).order;
- assert.equal(order.amount,9990);assert.equal(order.promotional,false);
- assert.equal(calls.filter(c=>c.method==='POST')[0].body.amount,9990);
+ // PIX gerado antes da troca de planos (sem offer) e pago depois: libera o que foi vendido.
+ DB.sql.prepare("INSERT INTO six7pay_orders(id,user_id,plan,amount,days,status,created_at,expires_at,transaction_id) VALUES('a'||hex(randomblob(12)),?,'plus',19990,90,'pending',?,?,?)").run(userId,Date.now()-20000,Date.now()+3600000,TX);
+ assert.equal((await (await call('six7pay/order',null,cookie)).json()).order.status,'paid');
+ const old=await me();assert.equal(old.subscription.plan,'plus');assert.equal(old.billing.legacy,true);assert.equal(old.billing.notice.kind,'legacy');assert.equal(old.usage.limits.whatsapp,2000);
+ assert.equal((await call('six7pay/checkout',{plan:'completo_mensal'},cookie)).status,409);
+ DB.sql.prepare('UPDATE subscriptions SET current_period_end=?').run(Date.now()-1);
+ const order=(await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json()).order;
+ assert.equal(order.amount,4990);assert.equal(calls.filter(c=>c.method==='POST')[0].body.amount,4990);
  // Access granted by the admin with no end date never asks for payment.
  DB.sql.prepare("UPDATE six7pay_orders SET status='canceled' WHERE status!='paid'").run();
  DB.sql.prepare("UPDATE subscriptions SET status='active',current_period_end=NULL").run();
- assert.equal((await call('six7pay/checkout',{plan:'essencial'},cookie)).status,409);
+ assert.equal((await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).status,409);
 });
 
 test('Six7Pay: redirecionamento nunca é seguido; a cobrança fica incerta e não é reenviada',async t=>{
  const {DB,call,cookie}=await setup(t);
  const calls=stub(t,[[/^POST \/paytime\/transactions$/,()=>new Response(null,{status:302,headers:{Location:'https://outro.example.test/'}})]]);
- const {order}=await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json();
- assert.equal(order.status,'unknown');assert.equal(order.amount,6700);
- assert.equal((await (await call('six7pay/checkout',{plan:'essencial'},cookie)).json()).order.id,order.id);
+ const {order}=await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json();
+ assert.equal(order.status,'unknown');assert.equal(order.amount,4990);
+ assert.equal((await (await call('six7pay/checkout',{plan:'essencial_mensal'},cookie)).json()).order.id,order.id);
  assert.equal(calls.filter(c=>c.method==='POST').length,1);
  assert.ok(calls.every(c=>c.path.startsWith('/paytime/')));
  assert.equal(DB.sql.prepare('SELECT transaction_id FROM six7pay_orders').get().transaction_id,null);
