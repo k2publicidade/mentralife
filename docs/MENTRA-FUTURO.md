@@ -29,7 +29,9 @@ Simula uma decisão (viagem, carro, negócio, curso ou meta) com os registros da
 
 ## Limite por plano
 
-`futureLimit()` em `server/future.mjs` é o único lugar que decide. Plano com `futureMonthly` no catálogo tem esse número por mês; os demais têm uma simulação no total. O antigo `premium` (Anual) não recebe 30. Os planos novos vêm em outro PR: quando os dois se juntarem, ler o limite de `entitlement(...)`.
+Não há limite nem trava de plano por enquanto: a Larissa vai dividir as funções entre os planos no fim (29/12/2026). `futureLimit()` em `server/future.mjs` é o único lugar a mudar nesse dia. A leitura da pergunta pela IA segue a regra atual da Mentra IA; sem ela, a pessoa escolhe o tipo e preenche.
+
+Telas, textos e a decisão "Fazer uma compra" seguem a versão feita pela Larissa em 29/12/2026.
 
 Mudar valores, reavaliar ou atualizar um plano usa a mesma simulação e não conta de novo. A contagem é do servidor; o cálculo é feito no aparelho.
 

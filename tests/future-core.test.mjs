@@ -4,7 +4,7 @@ import {TODAY,TRIP,fictionalAccount,simulation} from './fixtures/future-account.
 import {createObligation,applyFinancialEntry,settleObligation} from '../dist/finance.mjs';
 import {reminderPlan} from '../server/reminder-plan.mjs';
 import {mergeStates} from '../dist/sync-merge.mjs';
-import {simulate,financialBase,confirmPlan,planDraft,planProgress,planReview,saveSimulation,futureState,setConsent,consented,setStepDone,setStepDate,addPlanStep,removePlanStep,removePlan,readValues,decisionFromText,conflicts,DECISIONS,installment,clearHealthArea} from '../dist/future-core.mjs';
+import {simulate,financialBase,confirmPlan,planDraft,planProgress,planReview,saveSimulation,futureState,setConsent,consented,setStepDone,setStepDate,addPlanStep,removePlanStep,removePlan,readValues,decisionFromText,conflicts,DECISIONS,installment,clearHealthArea,reality,setStepTitle} from '../dist/future-core.mjs';
 const settings={timeZone:'America/Sao_Paulo',tasks:true,events:true,moments:false,taskTime:'09:00',eventMinutes:10,quietStart:'22:00',quietEnd:'07:00'};
 const now=Date.parse(TODAY+'T12:00:00Z');
 const opts=(s,sim,key,extra={})=>({title:'Viagem',selected:planDraft(s,sim,key,TODAY,{planId:extra.planId||null}).items.map(i=>i.key),today:TODAY,...extra});
@@ -108,9 +108,21 @@ test('campos: vírgula brasileira, obrigatórios e limites; em branco é não in
  assert.equal(readValues('viagem',{custo:'10',data:'2027-01-15',dias:'7',piso:'0',saldo:'-150,00'},TODAY).values.saldo,-150);
 });
 test('perguntas da especificação caem na decisão certa',()=>{
- for(const [text,key] of [['Quero viajar no próximo mês','viagem'],['Consigo comprar um carro sem comprometer minhas contas?','carro'],['Quero começar um negócio. Por onde começo?','negocio'],['Quero fazer um curso, mas será que tenho tempo e dinheiro?','curso'],['Como posso organizar minha vida para alcançar essa meta?','meta'],['Bom dia','']])assert.equal(decisionFromText(text)||'',key,text);
+ for(const [text,key] of [['Quero viajar no próximo mês','viagem'],['Consigo comprar um carro sem comprometer minhas contas?','carro'],['Quero começar um negócio. Por onde começo?','negocio'],['Quero fazer um curso, mas será que tenho tempo e dinheiro?','curso'],['Como posso organizar minha vida para alcançar essa meta?','meta'],['Quero comprar um celular novo','compra'],['Quero comprar um carro','carro'],['Bom dia','']])assert.equal(decisionFromText(text)||'',key,text);
  for(const d of Object.values(DECISIONS))assert.equal(DECISIONS[decisionFromText(d.question)].label,d.label);
 });
 test('dois aparelhos: planos e simulações novos dos dois lados são mantidos',()=>{
  const base=fictionalAccount(),a=saveSimulation(base,{...trip(),id:'a1'}),b=saveSimulation(base,{...trip(),id:'b1'});const merged=mergeStates(base,a,b);const value=merged.state||merged.data||merged.merged||merged;assert.deepEqual(new Set(futureState(value).simulations.map(s=>s.id)),new Set(['a1','b1']));
 });
+test('compra: três caminhos, opção mais barata informada e etapas em Rotina e Agenda',()=>{
+ const state=fictionalAccount(),sim=simulation('compra',{custo:4200,data:'2027-01-19',barato:1500,piso:2000}),r=simulate(state,sim,TODAY),[agora,esperar,barata]=r.scenarios;
+ assert.equal(agora.conflicts.length,1);assert.equal(esperar.level,'ok');assert.equal(esperar.conflicts.length,0);assert.ok(esperar.start>agora.start);assert.equal(barata.costCents,150000);assert.equal(r.recommended,'esperar');
+ assert.equal(simulate(state,simulation('compra',{custo:1000,data:'2027-01-19',piso:0}),TODAY).scenarios[2].costCents,65000);
+ const made=confirmPlan(state,sim,'esperar',{title:'Compra',today:TODAY,selected:['pesquisa','orcamento','decidir']});assert.deepEqual([made.created.tasks,made.created.events],[2,1]);
+ const step=made.plan.steps.find(s=>s.key==='decidir'),renamed=setStepTitle(made.state,made.plan.id,step.id,'Decidir com calma');assert.equal(renamed.events.find(e=>e.id===step.refId).title,'Decidir com calma');assert.throws(()=>setStepTitle(made.state,made.plan.id,step.id,' '));
+});
+test('minha realidade: valores vêm dos registros e o que falta fica como não informado',()=>{
+ const r=reality(fictionalAccount(),TODAY);assert.equal(r.balanceCents,485000);assert.deepEqual(r.income,{date:'2027-01-05',cents:580000});assert.equal(r.billsCents,477000);
+ const empty=reality({},TODAY);assert.equal(empty.balanceCents,null);assert.equal(empty.income,null);assert.equal(empty.billsCents,null);
+});
+test('meta: os três caminhos nunca saem iguais',()=>{for(const [prazo,guarda] of [[12,500],[12,0],[1,9000],[6,1500]]){const r=simulate(fictionalAccount(),simulation('meta',{alvo:12000,tem:3000,prazo,guarda,piso:0}),TODAY);assert.equal(new Set(r.scenarios.map(s=>s.when+s.monthlyCents)).size,3,JSON.stringify([prazo,guarda]));}});

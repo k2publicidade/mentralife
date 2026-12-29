@@ -18,6 +18,13 @@ test('sem autorização, nenhuma tela de simulação abre; meus planos continuam
 test('texto da pessoa é escapado em todas as telas',()=>{
  const bad='<img src=x onerror=1>',account=fictionalAccount();account.events[0].title=bad;account.obligations.at(0).title=bad;
  const state=setConsent(saveSimulation(account,{...simulation('viagem',{...TRIP,data:'2026-12-31',dias:30}),question:bad}),true);
- for(const route of ['futuro/planos','futuro/simulacao/sim-viagem']){const html=setup(state,route).ui.renderPage();assert.ok(html.includes('&lt;img'),route);assert.ok(!html.includes('<img'),route);}
+ for(const route of ['futuro/planos','futuro/simulacao/sim-viagem']){const html=setup(state,route).ui.renderPage();assert.ok(html.includes('&lt;img'),route);assert.ok(!html.includes('<img src=x'),route);}
 });
 test('se guardar falhar, o estado anterior volta',()=>{const {box,ui}=setup(setConsent(saveSimulation(fictionalAccount(),simulation('viagem',TRIP)),true));const before=box.state;box.saveOk=false;ui.handleClick('future-confirm-simulation',{id:'sim-viagem'});assert.equal(box.state,before);assert.match(box.toast,/Nada foi alterado/);box.saveOk=true;ui.handleClick('future-confirm-simulation',{id:'sim-viagem'});assert.equal(futureState(box.state).simulations.length,0);});
+test('Minha realidade mostra o que está na conta e guarda a reserva sem mudar registros',()=>{
+ const before=setConsent(fictionalAccount(),true),{box,ui}=setup(before,'futuro/realidade');assert.ok(ui.renderPage().includes('Reserva desejada'));
+ globalThis.FormData=class{constructor(f){this.f=f;}*[Symbol.iterator](){yield* Object.entries(this.f.values);}};
+ const send=reserve=>ui.handleSubmit({id:'future-reserve-form',values:{reserve},checkValidity:()=>true});
+ send('1.500,50');assert.equal(futureState(box.state).reserve,1500.5);assert.deepEqual([box.state.tasks,box.state.events,box.state.obligations,box.state.accounts],[before.tasks,before.events,before.obligations,before.accounts]);
+ send('abc');assert.equal(futureState(box.state).reserve,1500.5);send('');assert.equal(futureState(box.state).reserve,null);
+});

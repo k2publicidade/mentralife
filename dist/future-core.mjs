@@ -23,11 +23,12 @@ const monthEnd=date=>addDays(moveMonth(monthStart(date),1),-1);
 export const plural=(n,one,many)=>`${n} ${n===1?one:many}`;
 const brl=cents=>money(cents).replace(/\u00a0/g,' ');
 
-export const emptyFuture=()=>({version:FUTURE_VERSION,consent:{acceptedAt:null,version:null,log:[]},simulations:[],plans:[]});
+export const emptyFuture=()=>({version:FUTURE_VERSION,consent:{acceptedAt:null,version:null,log:[]},reserve:null,simulations:[],plans:[]});
 export function futureState(state){
  const raw=state?.future;if(!raw||typeof raw!=='object'||Array.isArray(raw))return emptyFuture();
  const consent=raw.consent&&typeof raw.consent==='object'?raw.consent:{};
  return {version:FUTURE_VERSION,consent:{acceptedAt:typeof consent.acceptedAt==='string'?consent.acceptedAt:null,version:typeof consent.version==='string'?consent.version:null,log:list(consent.log).filter(x=>x&&typeof x.id==='string')},
+  reserve:Number.isFinite(raw.reserve)&&raw.reserve>=0&&raw.reserve<=9999999?raw.reserve:null,
   simulations:list(raw.simulations).filter(s=>s&&typeof s.id==='string'&&Object.hasOwn(DECISIONS,s.decision)&&s.values&&s.areas),
   plans:list(raw.plans).filter(p=>p&&typeof p.id==='string'&&Object.hasOwn(DECISIONS,p.decision)&&Array.isArray(p.steps)&&Array.isArray(p.flow)&&p.values&&p.areas)};
 }
@@ -36,6 +37,8 @@ export function setConsent(state,granted,now=new Date().toISOString()){
  const future=futureState(state);
  return withFuture(state,{...future,consent:{acceptedAt:granted?now:null,version:granted?CONSENT_VERSION:null,log:[...future.consent.log,{id:newId(),at:now,granted:Boolean(granted),version:CONSENT_VERSION}].slice(-50)}});
 }
+/** Reserva que a pessoa quer manter em conta, em reais. Só preenche o formulário: cada simulação guarda a sua. */
+export const setReserve=(state,reserve)=>withFuture(state,{...futureState(state),reserve});
 export const consented=state=>{const c=futureState(state).consent;return Boolean(c.acceptedAt)&&c.version===CONSENT_VERSION;};
 
 export const AREAS=Object.freeze({
@@ -104,6 +107,21 @@ export function financialBase(state,today,values={},{horizonMonths=60,exceptPlan
  return {today,end,size,balance,ready:balanceCents!==null&&hasFlow,balanceCents,informedBalance,missingAccounts,income,expense,manualIncome,manualExpense,averageMonths,average,hasRecurring:active.length>0,savedCents:saved,freeCents:income-expense-saved,future:future.sort((a,b)=>a.date.localeCompare(b.date)),overdue,otherPlans,
   needs:[...(balanceCents===null?['saldo']:[]),...(hasFlow?[]:['receitas','despesas'])]};
 }
+/** Entradas e saídas previstas até uma data, para a tela Minha realidade. Vencidas ficam à parte. */
+export function upcomingMoney(state,today,to){
+ const out=[],active=list(state.recurrences).filter(r=>r&&r.active!==false&&r.template&&r.startDate),generated=new Set(list(state.obligations).map(o=>o?.occurrenceKey).filter(Boolean)),add=(title,cents,income,date)=>{if(validCalendarDate(date)&&date>=today&&date<=to&&cents>0)out.push({title,cents,kind:income?'income':'expense',date});};
+ for(const o of list(state.obligations))if(o&&o.status!=='cancelled')add(o.title,obligationRemaining(o),o.kind==='receivable',o.dueDate);
+ for(const r of active){const cents=Number(r.template.cents);if(!Number.isSafeInteger(cents))continue;for(const date of occurrences(r,r.generatedThrough&&r.generatedThrough>=today?addDays(r.generatedThrough,1):today,to))if(!generated.has(r.id+':'+date))add(r.template.title,cents,r.template.kind==='receivable',date);}
+ for(const r of list(state.records))if(r&&r.date>today&&['income','expense'].includes(r.type)&&!r.obligationId)add(r.title,r.cents,r.type==='income',r.date);
+ return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+/** Resumo do que já existe na conta. O que falta volta como null, nunca como zero. */
+export function reality(state,today){
+ const base=financialBase(state,today,{},{horizonMonths:2}),to=addDays(today,30),money=upcomingMoney(state,today,to),incomes=money.filter(m=>m.kind==='income'),bills=money.filter(m=>m.kind==='expense'),next=incomes[0]?.date||null;
+ return {to,balanceCents:base.balanceCents,missingAccounts:base.missingAccounts,overdue:base.overdue.filter(o=>o.kind==='expense'),money,
+  income:next?{date:next,cents:incomes.filter(i=>i.date===next).reduce((t,i)=>t+i.cents,0)}:null,billsCents:bills.length?bills.reduce((t,b)=>t+b.cents,0):null,
+  agenda:conflicts(state,today,to,{agenda:true,routine:true}),reserve:futureState(state).reserve};
+}
 /** Soma os movimentos da decisão ao saldo previsto. */
 export function applyFlow(base,flow){
  const delta=new Map();for(const [date,cents] of flow){if(date<base.today||date>base.end)continue;const d=daysBetween(base.today,date);delta.set(d,(delta.get(d)||0)+cents);}
@@ -146,7 +164,7 @@ function documentNotes(state,today,decision){
 
 /* ---------- Decisões ---------- */
 const F=(key,label,type,extra={})=>({key,label,type,min:0,...extra});
-const FLOOR=F('piso','Menor saldo que você aceita ter em conta','money',{required:true,hint:'Abaixo disso, o caminho não é recomendado.'});
+const FLOOR=F('piso','Reserva mínima que você quer manter em conta','money',{required:true,hint:'Se o saldo ficar abaixo disso, o caminho não é recomendado.'});
 const SAVED=F('guarda','Quanto você já separa por mês','money',{hint:'Para uma reserva, por exemplo.'});
 const monthly=(start,times,cents)=>Array.from({length:times},(_,i)=>[moveMonth(start,i),cents]);
 const FOREVER=72;
@@ -155,7 +173,7 @@ const period=(from,to)=>from===to?longDate(from):from.slice(0,7)===to.slice(0,7)
 
 export const DECISIONS={
  viagem:{
-  label:'Viagem',question:'Posso viajar no próximo mês?',match:/\bviaj|\bviagem|\bferias\b|\bpasseio\b|\bpassagem\b|\bpassagens\b/,icon:'path',
+  label:'Viagem',chip:'Viajar',question:'Quero viajar no próximo mês. Qual é a melhor data para mim?',match:/\bviaj|\bviagem|\bferias\b|\bpasseio\b|\bpassagem\b|\bpassagens\b/,icon:'path',
   areas:['finance','agenda','routine','documents','health'],horizon:18,chart:13,
   fields:[F('custo','Custo total da viagem','money',{required:true,min:1}),F('data','Data de saída','date',{required:true}),F('dias','Quantos dias','integer',{required:true,min:1,max:120}),FLOOR,SAVED],
   missing:['Regras de troca ou cancelamento da passagem','Gastos extras durante a viagem'],premise:'A viagem é paga à vista na data da saída.',
@@ -171,8 +189,25 @@ export const DECISIONS={
    ];},
   steps:(s,today)=>[['orcamento','Fechar o orçamento da viagem',addDays(today,4)],['pesquisa','Pesquisar transporte e hospedagem',addDays(today,7)],['documentos','Conferir documentos da viagem',addDays(s.start,-7)],['dinheiro','Separar o dinheiro da viagem',addDays(s.start,-5),'Dinheiro'],['dia',`Viagem: ${s.when}`,s.start,'event']]
  },
+ compra:{
+  label:'Minha compra',chip:'Fazer uma compra',question:'Quero fazer uma compra importante. Qual é o melhor momento?',match:/\bcompr(a|as|ar|o)\b|\btrocar (de|o|a|meu|minha)\b|\bcelular\b|\bgeladeira\b/,fallback:true,icon:'wallet',
+  areas:['finance','agenda'],horizon:18,chart:13,
+  fields:[F('custo','Valor da compra','money',{required:true,min:1}),F('data','Quando você quer comprar','date',{required:true}),F('barato','Valor de uma opção mais barata','money',{min:1,hint:'Se deixar em branco, comparo com 35% a menos.',blank:'comparei com 35% a menos'}),FLOOR,SAVED],
+  missing:['Frete, instalação e garantia','Condições de parcelamento'],premise:'A compra é paga à vista na data escolhida.',
+  build(v,x){
+   const cost=reais(v.custo),cheap=v.barato===undefined?Math.round(cost*.65):Math.min(cost,reais(v.barato)),flow=(c,d)=>[[d,-c]],clash=d=>x.conflicts(d,d);
+   let later=null;for(let i=7;i<=365&&!later;i++){const d=addDays(v.data,i);if(!clash(d).length&&x.safe(flow(cost,d)))later=d;}
+   const found=Boolean(later);later??=addDays(v.data,84);const wait=daysBetween(v.data,later);
+   const item=(key,name,sub,c,d,penalty,pros,cons)=>({key,name,sub,costCents:c,when:longDate(d),start:d,end:d,flow:flow(c,d),conflicts:clash(d),penalty,pros,cons});
+   return [
+    item('agora','Comprar na data desejada','À vista, com o valor completo',cost,v.data,0,['Você resolve logo o que precisa'],['Todo o gasto cai de uma vez']),
+    item('esperar',`Esperar até ${longDate(later)}`,'A mesma compra, em outra data',cost,later,Math.min(1.8,wait/7*.12),[found?(x.finance?'Data com saldo suficiente para manter a reserva':'Data sem conflito visto'):'Mais tempo para juntar dinheiro'],[`Você espera mais ${plural(wait,'dia','dias')}`,...(found?[]:['Não encontrei data com saldo suficiente em um ano'])]),
+    item('barata','Escolher uma opção mais barata',`Até ${brl(cheap)}`,cheap,v.data,1,['Compra na data que você quer',...(cheap<cost?[`Economiza ${brl(cost-cheap)}`]:[])],['Pode não ter tudo o que você queria'])
+   ];},
+  steps:(s,today)=>[['pesquisa','Pesquisar e comparar alternativas',addDays(today,5)],['orcamento','Revisar orçamento e condições',addDays(s.start,-2),'Dinheiro'],['decidir','Reavaliar a decisão de compra na data escolhida',s.start,'event']]
+ },
  carro:{
-  label:'Compra do carro',question:'Consigo comprar um carro sem comprometer minhas contas?',match:/\bcarro\b|\bmoto\b|\bveiculo\b|\bfinanci/,icon:'wallet',
+  label:'Compra do carro',chip:'Comprar um carro',question:'Consigo comprar um carro sem comprometer minhas contas?',match:/\bcarro\b|\bmoto\b|\bveiculo\b|\bfinanci/,icon:'wallet',
   areas:['finance','documents'],horizon:60,chart:25,
   fields:[F('preco','Preço do carro','money',{required:true,min:1}),F('entrada','Entrada','money'),F('parcelas','Número de parcelas','integer',{required:true,min:1,max:72}),F('juros','Juros ao mês (%)','percent',{required:true,max:20,hint:'Use a taxa da proposta. Sem juros, digite 0.'}),F('manter','Custo mensal do carro','money',{hint:'Combustível, seguro, manutenção e estacionamento.'}),F('economia','Transporte que você deixa de pagar por mês','money'),FLOOR,SAVED],
   missing:['Cotação do seguro','Taxa de juros aprovada pelo banco'],premise:'Parcelas fixas, com a primeira um mês depois da compra.',
@@ -191,7 +226,7 @@ export const DECISIONS={
   steps:(s,today,x)=>[['preco','Definir o preço máximo do carro',addDays(today,7),'Dinheiro'],['propostas','Pedir simulação de financiamento em três bancos',addDays(today,14),'Dinheiro'],...(x.documents.some(d=>d.category==='CNH'&&d.status==='alert')?[['cnh','Renovar a CNH',addDays(today,10)]]:[]),['seguro','Cotar o seguro do carro',addDays(today,16),'Dinheiro'],['visita','Visitar carros e comparar',s.start>addDays(today,21)?s.start:addDays(today,21),'event']]
  },
  negocio:{
-  label:'Meu negócio',question:'Quero começar um negócio. Por onde começo?',match:/\bnegocio|\bempreend|\bempresa\b|\bloja\b|\bvender\b|\babrir (um|uma|meu|minha)\b/,icon:'idea',
+  label:'Meu negócio',chip:'Abrir um negócio',question:'Quero começar um negócio. Por onde começo?',match:/\bnegocio|\bempreend|\bempresa\b|\bloja\b|\bvender\b|\babrir (um|uma|meu|minha)\b/,icon:'idea',
   areas:['finance','agenda','routine','documents','impulso'],horizon:36,chart:13,
   fields:[F('investimento','Investimento para começar','money',{required:true}),F('custo','Custo mensal do negócio','money'),F('renda','Renda mensal que você espera','money',{hint:'Se não souber, deixe em branco. Não vou supor um valor.'}),F('espera','Meses até começar a vender','integer',{max:36}),F('horas','Horas por semana para o negócio','integer',{max:80}),F('livres','Horas livres que você tem por semana','integer',{max:120}),FLOOR,SAVED],
   missing:['Pesquisa com clientes','Preço de venda e margem de cada produto'],premise:'A renda esperada foi informada por você e ainda não foi comprovada.',
@@ -209,7 +244,7 @@ export const DECISIONS={
   steps:(s,today)=>[['clientes','Conversar com cinco possíveis clientes',addDays(today,5),'Projetos'],['produto','Definir o primeiro produto e o preço',addDays(today,12),'Projetos'],['registro','Pesquisar como registrar a empresa',addDays(today,20),'Projetos'],['inicio',`Começar o negócio: ${s.name.toLowerCase()}`.slice(0,100),s.start,'event'],['revisao','Rever custos e vendas do primeiro mês',addDays(s.start,30),'Projetos']]
  },
  curso:{
-  label:'Curso novo',question:'Quero fazer um curso, mas será que tenho tempo e dinheiro?',match:/\bcurso|\bestud|\bfaculdade\b|\baulas?\b|\bpos-?graduacao\b|\bingles\b/,icon:'spark',
+  label:'Curso novo',chip:'Fazer um curso',question:'Quero fazer um curso. Qual turma cabe na minha rotina e nas minhas contas?',match:/\bcurso|\bestud|\bfaculdade\b|\baulas?\b|\bpos-?graduacao\b|\bingles\b/,icon:'spark',
   areas:['finance','agenda','routine','documents'],horizon:30,chart:13,
   fields:[F('matricula','Matrícula','money'),F('mensalidade','Mensalidade','money',{required:true}),F('meses','Duração em meses','integer',{required:true,min:1,max:72}),F('data','Início das aulas','date',{required:true}),F('turma','Dias das aulas','choice',{required:true,options:Object.entries(TURMAS).map(([k,t])=>[k,t.label[0].toUpperCase()+t.label.slice(1)])}),F('horas','Horas por semana, com estudo','integer',{max:80}),F('livres','Horas livres que você tem por semana','integer',{max:120}),FLOOR,SAVED],
   missing:['Custo de material e transporte','Regras de trancamento'],premise:'A troca de horário supõe que a escola tenha a mesma turma em outros dias.',
@@ -226,14 +261,14 @@ export const DECISIONS={
   steps:(s,today)=>[['turmas','Confirmar turmas e valores com a escola',addDays(today,5)],['papeis','Separar os documentos da matrícula',addDays(today,8)],['matricula','Fazer a matrícula do curso',addDays(s.start,-7),'Dinheiro'],['aula','Primeira aula do curso',s.start,'event'],['ritmo','Avaliar o ritmo do curso depois do primeiro mês',addDays(s.start,30)]]
  },
  meta:{
-  label:'Minha meta',question:'Como posso organizar minha vida para alcançar essa meta?',match:/\bmeta\b|\breserva\b|\bguardar\b|\bjuntar\b|\bpoupar\b|\borganizar\b|\beconomizar\b/,icon:'leaf',
+  label:'Minha meta',chip:'Alcançar uma meta',question:'Como posso organizar minha vida para alcançar essa meta?',match:/\bmeta\b|\breserva\b|\bguardar\b|\bjuntar\b|\bpoupar\b|\borganizar\b|\beconomizar\b/,icon:'leaf',
   areas:['finance','impulso'],horizon:60,chart:13,
   fields:[F('alvo','Quanto você quer juntar','money',{required:true,min:1}),F('tem','Quanto já guardou para isso','money'),F('prazo','Em quantos meses','integer',{required:true,min:1,max:60}),{...SAVED,label:'Quanto já guarda por mês para isso'},F('corte','Quanto pode cortar dos gastos por mês','money'),FLOOR],
   missing:['Mudanças previstas na sua renda','Gastos grandes que ainda não estão no app'],premise:'O valor guardado não considera rendimento.',
   build(v,x){
    const left=Math.max(0,reais(v.alvo)-reais(v.tem)),now=reais(v.guarda),cut=reais(v.corte),first=monthEnd(moveMonth(monthStart(x.today),1));
    const flow=(q,n,c)=>Array.from({length:FOREVER},(_,i)=>[monthEnd(moveMonth(monthStart(first),i)),now-(i<n?Math.min(q,Math.max(0,left-q*i)):0)+(i<n?c:0)]).filter(f=>f[1]);
-   const q1=Math.ceil(left/v.prazo),steady=now>0&&Math.ceil(left/now)<=60,n2=steady?Math.ceil(left/now):Math.min(60,v.prazo*2),q2=steady?now:Math.ceil(left/n2),q3=q1+cut,n3=cut?Math.max(1,Math.ceil(left/q3)):Math.max(1,Math.ceil(v.prazo*1.5)),q4=cut?q3:Math.ceil(left/n3);
+   const q1=Math.ceil(left/v.prazo),steady=now>0&&Math.ceil(left/now)<=60&&Math.ceil(left/now)!==v.prazo,n2=steady?Math.ceil(left/now):Math.min(FOREVER,v.prazo*2),q2=steady?now:Math.ceil(left/n2),q3=q1+cut,wide=Math.max(1,Math.ceil(v.prazo*1.5)),n3=cut?Math.max(1,Math.ceil(left/q3)):wide!==n2?wide:n2-v.prazo>1?Math.ceil((v.prazo+n2)/2):n2+6,q4=cut?q3:Math.ceil(left/n3);
    const item=(key,name,q,n,c,penalty,pros,cons)=>({key,name,sub:`${brl(q)} por mês durante ${plural(n,'mês','meses')}`,costCents:left,monthlyCents:q,saving:true,when:`pronta em ${monthName(moveMonth(monthStart(first),n-1))}`,start:monthStart(first),end:monthEnd(moveMonth(monthStart(first),n-1)),flow:flow(q,n,c),conflicts:[],penalty,pros,cons});
    return [
     item('prazo','Cumprir o prazo',q1,v.prazo,0,0,['Termina no prazo que você escolheu'],[q1>now?`Guarda ${brl(q1-now)} a mais por mês do que hoje`:'Nenhum esforço além do atual']),
@@ -243,7 +278,7 @@ export const DECISIONS={
   steps:(s,today)=>[['dia','Definir o dia de guardar o dinheiro da meta',addDays(today,3),'Dinheiro'],['guardar',`Guardar ${brl(s.monthlyCents)} para a meta`,addDays(s.start,4),'Dinheiro'],['rever','Rever os gastos do mês',monthEnd(s.start),'event'],['metade','Conferir metade do caminho da meta',addDays(s.start,Math.max(20,Math.floor(daysBetween(s.start,s.end)/2))),'Dinheiro'],['fim','Concluir a meta',s.end,'Dinheiro']]
  }
 };
-export const decisionFromText=text=>{const plain=normal(text);let best=null,at=Infinity;for(const [key,d] of Object.entries(DECISIONS)){const m=plain.match(d.match);if(m&&m.index<at){best=key;at=m.index;}}return best;};
+export const decisionFromText=text=>{const plain=normal(text);let best=null,at=Infinity;for(const [key,d] of Object.entries(DECISIONS)){const m=!d.fallback&&plain.match(d.match);if(m&&m.index<at){best=key;at=m.index;}}return best||Object.keys(DECISIONS).find(key=>DECISIONS[key].fallback&&DECISIONS[key].match.test(plain))||null;};
 
 export const COMMON_FIELDS=[F('saldo','Saldo de hoje, somando as contas','money',{negative:true}),F('receitas','Receitas por mês','money'),F('despesas','Despesas por mês','money')];
 /** Lê os campos do formulário. Em branco significa não informado. */
@@ -273,7 +308,7 @@ export function simulate(state,{decision,values,areas},today){
  const scenarios=d.build(values,x).map((s,i)=>{
   const run=finance?applyFlow(base,s.flow):null,level=!finance?'unknown':run.minCents<0?'negative':run.minCents<floor?'low':'ok';
   const series=finance?monthSeries(base,run.balance,months):[],year=finance?Math.min(base.size-1,365):0;
-  return {...s,letter:'ABC'[i],level,minCents:finance?run.minCents:null,minDate:finance?run.minDate:null,series,yearCents:finance?Math.round(run.balance[year]-baseLine.balance[year]):null,score:({negative:6,low:3,ok:0,unknown:0})[level]+s.conflicts.length+s.penalty};
+  return {...s,letter:'ABC'[i],level,minCents:finance?run.minCents:null,minDate:finance?run.minDate:null,series,endCents:series.at(-1)?.cents??null,endDate:series.at(-1)?.date??null,yearCents:finance?Math.round(run.balance[year]-baseLine.balance[year]):null,score:({negative:6,low:3,ok:0,unknown:0})[level]+s.conflicts.length+s.penalty};
  });
  const best=[...scenarios].sort((a,b)=>a.score-b.score)[0],recommended=finance&&best.level==='ok'?best.key:null;
  return {decision,today,scenarios,recommended,finance,base,floorCents:floor,baseMinCents:baseLine?.minCents??null,documents,allowed,notConsulted:d.areas.filter(a=>!allowed[a]),
@@ -300,7 +335,7 @@ function provenance(state,d,values,base,finance,allowed,documents){
  }
  for(const n of documents)(['ok','alert'].includes(n.status)?records:missing).push(n.text);
  if(allowed.impulso)for(const j of list(state.journeys).filter(j=>j?.status==='active').slice(0,3))records.push(`Plano ativo no Impulso: ${j.title}`);
- for(const f of d.fields){const v=values[f.key];if(v===undefined)missing.push(`${f.label}${f.type==='money'?': considerei zero':''}`);else if(f.key!=='piso')estimates.push(`${f.label}: ${f.type==='money'?brl(reais(v)):f.type==='date'?shortDate(v):f.type==='choice'?f.options.find(o=>o[0]===v)[1].toLowerCase():String(v).replace('.',',')}`);}
+ for(const f of d.fields){const v=values[f.key];if(v===undefined)missing.push(`${f.label}${f.blank?': '+f.blank:f.type==='money'?': considerei zero':''}`);else if(f.key!=='piso')estimates.push(`${f.label}: ${f.type==='money'?brl(reais(v)):f.type==='date'?shortDate(v):f.type==='choice'?f.options.find(o=>o[0]===v)[1].toLowerCase():String(v).replace('.',',')}`);}
  estimates.push(d.premise);if(finance)estimates.push('Receitas e despesas continuam iguais nos próximos meses');
  missing.push(...d.missing,...d.areas.filter(a=>!allowed[a]).map(a=>`${AREAS[a].label}: você não autorizou a consulta`));
  return {records,estimates,missing};
@@ -375,6 +410,10 @@ export function setStepDate(state,planId,stepId,date){
  const step=stepOf(state,planId,stepId);if(!validCalendarDate(date))throw Error('Informe uma data válida.');
  return step.kind==='task'?{...state,tasks:list(state.tasks).map(t=>t.id===step.refId?{...t,dueDate:date}:t)}:{...state,events:list(state.events).map(e=>e.id===step.refId?{...e,date}:e)};
 }
+export function setStepTitle(state,planId,stepId,title){
+ const step=stepOf(state,planId,stepId),name=String(title||'').trim().slice(0,100);if(!name)throw Error('Escreva a etapa.');
+ return step.kind==='task'?{...state,tasks:list(state.tasks).map(t=>t.id===step.refId?{...t,title:name}:t)}:{...state,events:list(state.events).map(e=>e.id===step.refId?{...e,title:name}:e)};
+}
 export function addPlanStep(state,planId,{title,date=''}){
  const refId=newId(),task={...taskDraft({title,category:'Pessoal',dueDate:date}),id:refId,planId};
  return changePlan({...state,tasks:[task,...list(state.tasks)]},planId,p=>({...p,steps:[...p.steps,{id:newId(),key:'',kind:'task',refId,done:false,linked:false}]}));
@@ -392,6 +431,6 @@ export function planReview(state,plan,today){
   const base=financialBase(state,today,plan.values,{horizonMonths:DECISIONS[plan.decision].horizon,exceptPlans:p=>p.decision===plan.decision});
   if(base.ready){const run=applyFlow(base,plan.flow),floor=reais(plan.values.piso),level=run.minCents<0?'negative':run.minCents<floor?'low':'ok';minCents=run.minCents;if(level!==plan.level||Math.abs(run.minCents-plan.minCents)>=10000)reasons.push({kind:'finance',before:plan.minCents,after:run.minCents,level});}
  }
- if(plan.decision==='viagem'&&plan.scenario.start>=today){const now=conflicts(state,plan.scenario.start,plan.scenario.end||plan.scenario.start,plan.areas,{ignorePlans:p=>p.decision===plan.decision}).length;if(now>(plan.conflictCount||0))reasons.push({kind:'agenda',before:plan.conflictCount||0,after:now});}
+ if(['viagem','compra'].includes(plan.decision)&&plan.scenario.start>=today){const now=conflicts(state,plan.scenario.start,plan.scenario.end||plan.scenario.start,plan.areas,{ignorePlans:p=>p.decision===plan.decision}).length;if(now>(plan.conflictCount||0))reasons.push({kind:'agenda',before:plan.conflictCount||0,after:now});}
  return {changed:reasons.length>0,reasons,minCents};
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {integrationDB} from './fixtures/integration-db.mjs';
 import {futureRoutes,futureInfo,futureLimit,cleanInterpretation,numbersIn} from '../server/future.mjs';
-const plans=[{id:'essencial'},{id:'plus'},{id:'premium'},{id:'premium_mensal',futureMonthly:30}],user={id:'a',role:'user'};
+const plans=[{id:'essencial'}],user={id:'a',role:'user'};
 function setup(t,{on=true,consent=true}={}){const DB=integrationDB({consents:consent});t.after(()=>DB.sql.close());for(const id of ['a','b']){DB.sql.prepare('INSERT INTO users(id,email,name,password_hash,salt,created_at,ai_consent_at) VALUES(?,?,?,?,?,?,?)').run(id,id+'@test.test',id,'x','x',Date.now(),consent?1:null);DB.sql.prepare("INSERT INTO subscriptions(user_id,plan,status) VALUES(?,'premium','active')").run(id);}return {DB,DEEPSEEK_API_KEY:'synthetic-only',...(on?{MENTRA_FUTURO:'on'}:{})};}
 const post=(path,data)=>new Request('https://app.test/api/future/'+path,{method:'POST',body:JSON.stringify(data)});
 const call=(env,path,data,options,who=user)=>futureRoutes(post(path,data),env,who,plans,options);
@@ -13,16 +13,12 @@ test('desligado: clientes não veem nem usam; administração vê como prévia',
  const admin=await futureInfo(env,{id:'a',role:'admin'},plans);assert.equal(admin.enabled,true);assert.equal(admin.preview,true);
 });
 test('tabela ausente não derruba o login',async t=>{const env=setup(t);env.DB.sql.exec('DROP TABLE future_simulations');t.mock.method(console,'error',()=>{});assert.deepEqual(await futureInfo(env,user,plans),{enabled:false});});
-test('uma simulação grátis; repetir a mesma não gasta; contas isoladas, inclusive em paralelo',async t=>{
- const env=setup(t),results=await Promise.allSettled(['pedido-0001','pedido-0002'].map(requestId=>call(env,'simulations',{requestId})));
- assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(results.find(r=>r.status==='rejected').reason.status,429);assert.equal(count(env),1);
- const kept=env.DB.sql.prepare('SELECT request_id FROM future_simulations').get().request_id;assert.equal((await (await call(env,'simulations',{requestId:kept})).json()).remaining,0);
- assert.equal((await call(env,'simulations',{requestId:'pedido-0003'},{},{id:'b',role:'user'})).status,200);
-});
-test('limite: só futureMonthly do plano novo dá 30; o antigo Anual continua com uma',async t=>{
- assert.deepEqual(futureLimit(plans,{plan:'premium'}),{limit:1,period:'total'});assert.deepEqual(futureLimit(plans,{plan:'premium',offer:'premium_mensal'}),{limit:30,period:'month'});assert.deepEqual(futureLimit(plans,null),{limit:1,period:'total'});
- const env=setup(t);env.DB.sql.exec("UPDATE subscriptions SET status='canceled' WHERE user_id='a'");await assert.rejects(call(env,'simulations',{requestId:'pedido-0001'}),{status:403});assert.equal(count(env),0);
- await assert.rejects(call(env,'simulations',{requestId:'x'},{},{id:'b',role:'user'}),{status:400});
+test('sem trava de plano por enquanto: conta sem assinatura simula, e repetir a mesma simulação conta uma vez',async t=>{
+ const env=setup(t);env.DB.sql.exec("UPDATE subscriptions SET status='canceled' WHERE user_id='a'");
+ const bodies=await Promise.all(['pedido-0001','pedido-0002','pedido-0001'].map(async requestId=>(await call(env,'simulations',{requestId})).json()));
+ assert.ok(bodies.every(b=>b.limit===null&&b.remaining===null));assert.equal(count(env),2);assert.deepEqual(futureLimit(),{limit:null,period:'month'});
+ assert.equal((await futureInfo(env,{id:'b',role:'user'})).used,0);await assert.rejects(call(env,'simulations',{requestId:'x'}),{status:400});
+ const fetcher=()=>{throw Error('sem assinatura a IA não é chamada');};assert.equal((await (await call(env,'interpret',{question:'Quero viajar',today:'2026-12-29'},{fetcher})).json()).available,false);
 });
 test('IA recebe só a pergunta, com consentimento, e não acrescenta valores',async t=>{
  const env=setup(t);let sent;env.DB.sql.prepare('INSERT INTO user_states VALUES(?,?,1,?)').run('a',JSON.stringify({segredo:'saldo e saúde'}),1);
