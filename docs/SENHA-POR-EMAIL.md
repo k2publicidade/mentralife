@@ -15,7 +15,7 @@
 
 ## Para publicar
 
-1. Texto da Resend no Aviso de Privacidade (`dist/legal.mjs`, nova `privacyVersion`, `scripts/legal-pages.mjs`), aprovado pela Larissa.
+1. Aviso de Privacidade 2026-12-30.2, com a Resend na lista de fornecedores: texto aprovado pela Larissa em 30/12/2026, já neste PR.
 2. Aplicar `migrations/0025_senha_por_email.sql` **antes** do servidor: a troca de senha dentro do app também usa a tabela nova.
 3. Publicar o Worker, depois o site.
 4. Cadastrar `EMAIL_FROM` e `RESEND_API_KEY` e testar com uma conta real.

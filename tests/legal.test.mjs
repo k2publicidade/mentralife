@@ -184,7 +184,7 @@ test('páginas legais publicadas estão em dia com dist/legal.mjs e cobrem as ex
  const terms=termsSections({plans:DEFAULT_OFFERS}).map(s=>s.title+s.body.join('')).join('').replace(/ /g,' ');
  for(const needle of ['art. 49','só no cartão de crédito','renova automaticamente','Teste grátis de 7 dias','Não enviamos outro lembrete','Cancelar renovação automática','estornamos na mesma hora','App Store','Google Play','Desconectar calendário','myaccount.google.com/permissions','Apagar meus dados','Excluir minha conta','Contestação','Cobrança indevida','R$ 588','R$ 195','R$ 99','Mensagens sem limite','também durante o teste grátis','só acontece se você escolher','Desfazer','Palavras de acolhimento','só passam a funcionar depois que você aceitar'])assert.ok(terms.includes(needle),needle);
  const privacy=privacySections().map(s=>s.title+s.body.join('')).join('');
- for(const needle of ['Encarregado','art. 11, I','art. 33','DeepSeek','China','Cloudflare','Six7Pay','art. 18','ANPD','Marco Civil','Memória da IA','Alterações recentes','Dados de saúde só são enviados à IA com a sua autorização própria'])assert.ok(privacy.includes(needle),needle);
+ for(const needle of ['Encarregado','art. 11, I','art. 33','Resend','DeepSeek','China','Cloudflare','Six7Pay','art. 18','ANPD','Marco Civil','Memória da IA','Alterações recentes','Dados de saúde só são enviados à IA com a sua autorização própria'])assert.ok(privacy.includes(needle),needle);
  assert.match(readFileSync(new URL('../dist/excluir-conta.html',import.meta.url),'utf8'),/id="deletion-form"/);
 });
 
