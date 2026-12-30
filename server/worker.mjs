@@ -20,7 +20,7 @@ import {LEGAL} from '../dist/legal.mjs';
 import {accessLocked,cardConfigured,billingInfo,cardPlan,cardRemove,cardRenewal,cardRenewals,cardTrial,cardUpdate} from './card.mjs';
 import {processEmails} from './email.mjs';
 import {fileRoutes,fileStatements,filesInfo,processFiles} from './files.mjs';
-import {deleteAccount,eraseAccountData,recordConsent} from './account.mjs';
+import {acceptedAITerms,deleteAccount,eraseAccountData,recordConsent} from './account.mjs';
 const enc=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const hash=async s=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
@@ -36,6 +36,7 @@ const cookie=(token,req,age=604800)=>`mentra_session=${token}; HttpOnly; SameSit
 async function audit(db,user,action){await db.prepare('INSERT INTO audit_log VALUES (?,?,?,?)').bind(crypto.randomUUID(),user,action,Date.now()).run();}
 // Marco Civil da Internet, art. 15: IP, data e hora de acesso guardados por 6 meses.
 async function access(db,req,userId,event){await db.prepare('INSERT INTO access_log(id,user_id,event,ip,created_at) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),userId,event,req.headers.get('CF-Connecting-IP')||null,Date.now()).run();}
+const aiFeatures=(env,u)=>({memory:env.AI_MEMORY==='on'&&acceptedAITerms(u.terms_version),health:env.AI_HEALTH==='on'&&acceptedAITerms(u.terms_version)});
 const publicUser=u=>({id:u.id,email:u.email,name:u.name,role:u.role,termsVersion:u.terms_version||null,termsAccepted:u.terms_version===LEGAL.termsVersion,aiConsent:Boolean(u.ai_consent_at),healthConsent:Boolean(u.health_consent_at),aiHealthConsent:Boolean(u.ai_health_consent_at)});
 // Rotas que funcionam sem plano ativo: entrar no plano, cuidar da conta e abrir um documento que alguém compartilhou.
 const UNLOCKED=/^\/api\/(logout|feedback|subscription|card(\/.*)?|six7pay\/.*|account(\/.*)?|document-shares\/(access|download))$/;
@@ -148,7 +149,7 @@ export async function handle(req,env,ctx){
   return json(await six7payOrder(env,user));
  }
  const integration=await fileRoutes(req,env,user)||await calendarRoutes(req,env,user)||await documentShareRoutes(req,env,user)||await audioRoute(req,env,user)||await whatsappRoutes(req,env,user)||await gatewayAdminRoutes(req,env,user)||await brainRoutes(req,env,user)||await pushRoutes(req,env,user)||await nativePushRoutes(req,env,user)||await futureRoutes(req,env,user,PLANS);if(integration)return integration;
- if(path==='/api/me'&&req.method==='GET'){const subscription=await db.prepare('SELECT COALESCE(offer,plan) AS plan,status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();if(subscription?.status==='active'&&subscription.current_period_end&&subscription.current_period_end<Date.now())subscription.status='expired';return json({user:publicUser(user),subscription,plans:PLANS.filter(p=>p.onSale||p.id===subscription?.plan),paymentsConfigured:six7payConfigured(env),usage:await usageInfo(db,user.id,await accountEntitlement(db,user.id,PLANS)),accessLocked:await accessLocked(env,user),withdrawal:await six7payWithdrawalInfo(env,user),billing:await billingInfo(env,user,PLANS),future:await futureInfo(env,user,PLANS),files:filesInfo(env),aiFeatures:{memory:env.AI_MEMORY==='on',health:env.AI_HEALTH==='on'},legal:{termsVersion:LEGAL.termsVersion,privacyVersion:LEGAL.privacyVersion}});}
+ if(path==='/api/me'&&req.method==='GET'){const subscription=await db.prepare('SELECT COALESCE(offer,plan) AS plan,status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();if(subscription?.status==='active'&&subscription.current_period_end&&subscription.current_period_end<Date.now())subscription.status='expired';return json({user:publicUser(user),subscription,plans:PLANS.filter(p=>p.onSale||p.id===subscription?.plan),paymentsConfigured:six7payConfigured(env),usage:await usageInfo(db,user.id,await accountEntitlement(db,user.id,PLANS)),accessLocked:await accessLocked(env,user),withdrawal:await six7payWithdrawalInfo(env,user),billing:await billingInfo(env,user,PLANS),future:await futureInfo(env,user,PLANS),files:filesInfo(env),aiFeatures:aiFeatures(env,user),legal:{termsVersion:LEGAL.termsVersion,privacyVersion:LEGAL.privacyVersion}});}
  if(path==='/api/account/consents'&&req.method==='POST'){
   await rate(db,`consents:${user.id}`,30);const b=await body(req),changes=[];
   if(b.terms!==undefined){if(b.terms!==true)fail('Os Termos só podem ser aceitos aqui. Para deixar de usar o serviço, exclua a conta.');changes.push(['terms',true]);}
@@ -156,7 +157,7 @@ export async function handle(req,env,ctx){
   if(!changes.length)fail('Nada para alterar.');
   for(const [kind,granted] of changes)await recordConsent(db,user.id,kind,granted);
   const fresh=await db.prepare('SELECT id,email,name,role,terms_version,ai_consent_at,health_consent_at,ai_health_consent_at FROM users WHERE id=?').bind(user.id).first();
-  return json({user:publicUser(fresh)});
+  return json({user:publicUser(fresh),aiFeatures:aiFeatures(env,fresh)});
  }
  if(path==='/api/account/erase'&&req.method==='POST'){
   await rate(db,`erase:${user.id}`,5);

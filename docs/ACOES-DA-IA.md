@@ -31,7 +31,7 @@ Com `AI_EDIT_ACTIONS` em `on`, o chat e o WhatsApp também corrigem e apagam o q
 - **Marcar como paga:** "paguei a luz" baixa a conta em aberto e cria o lançamento, inclusive pagamento parcial. Só registra, nunca paga.
 - **Tudo ou nada:** se uma ação do pedido falhar, nenhuma é gravada.
 
-**Antes de ligar:** os Termos de Uso (`dist/legal.mjs`) dizem que a IA não edita nem exclui registros. O texto precisa ser atualizado e publicado antes, com nova `termsVersion` e o prazo de aviso previsto. Depois, testar com a IA real, inclusive pedidos ambíguos: os testes automáticos simulam a escolha da IA.
+**Termos:** a versão 2026-12-30.5 descreve estas funções (`LEGAL.aiTermsVersion`). Mesmo com as chaves ligadas, corrigir e apagar, memória e saúde só funcionam para quem aceitou essa versão ou mais nova; quem tem conta anterior aceita em Meu espaço, e até lá a Mentra explica isso. Falta testar com a IA real, inclusive pedidos ambíguos: os testes automáticos simulam a escolha da IA.
 
 ## Recibo
 
@@ -51,7 +51,7 @@ Com cinco ou mais itens no dia, `server/whatsapp-digest.mjs` manda um único avi
 - **Memória** (`AI_MEMORY`, desligada por padrão): fatos curtos em `state.aiMemories`, que a pessoa vê, apaga e desliga em Meu espaço. Senhas, documentos, cartão e saúde ficam de fora.
 - **Saúde** (`AI_HEALTH`, desligada por padrão): exige a autorização de saúde e outra própria, `ai_health` (migração 0023). Ao revogar, os registros de saúde deixam de ir à IA; frases já escritas na conversa continuam no histórico.
 
-`AI_EDIT_ACTIONS`, `AI_MEMORY` e `AI_HEALTH` só devem ser ligadas depois que os novos textos dos Termos e do Aviso de Privacidade forem aprovados e publicados.
+Os textos foram aprovados pela Larissa em 30/12/2026. `AI_EDIT_ACTIONS`, `AI_MEMORY` e `AI_HEALTH` são ligadas no servidor depois de publicar servidor e site.
 
 ## Publicar
 

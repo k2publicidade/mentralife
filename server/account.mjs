@@ -3,6 +3,9 @@ import {LEGAL} from '../dist/legal.mjs';
 
 const COLUMN={terms:'terms_version',ai:'ai_consent_at',health:'health_consent_at',ai_health:'ai_health_consent_at'};
 
+export const acceptedAITerms=version=>typeof version==='string'&&version>=LEGAL.aiTermsVersion;
+export const AI_TERMS_NOTE=' Se a pessoa pedir para corrigir, apagar, marcar como paga, desfazer, lembrar de algo ou anotar saúde, explique com carinho que isso passa a funcionar assim que ela aceitar os Termos novos em Meu espaço, no aplicativo.';
+
 /** Registra o aceite dos Termos ou a concessão/revogação de um consentimento, com prova em consent_log. */
 export async function recordConsent(db,userId,kind,granted){
  if(!COLUMN[kind])throw Error('unknown consent');

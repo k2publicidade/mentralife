@@ -14,7 +14,7 @@ import {dateInZone} from '../dist/time.mjs';
 const plans=[{id:'plus',monthlyRequests:100}],user={id:'a',name:'Ana'},today=dateInZone(new Date(),'America/Sao_Paulo');
 function setup(t,flags={},edit=()=>{}){
  const DB=integrationDB();t.after(()=>DB.sql.close());
- DB.sql.prepare('INSERT INTO users(id,email,name,password_hash,salt,created_at) VALUES(?,?,?,?,?,?)').run('a','a@test.test','Ana Souza','x','x',Date.now());
+ DB.sql.prepare(`INSERT INTO users(id,email,name,password_hash,salt,created_at,terms_version) VALUES(?,?,?,?,?,?,'9999-12-31.1')`).run('a','a@test.test','Ana Souza','x','x',Date.now());
  DB.sql.prepare("INSERT INTO subscriptions(user_id,plan,status) VALUES('a','plus','active')").run();
  const s=accountState(null,user);s.accounts=[{id:'nu',name:'Nubank',kind:'bank',archived:false}];
  s.records=[{id:'rec-1',title:'Almoço',type:'expense',cents:3500,date:today,category:'Alimentação',accountId:'nu',paymentMethod:'pix',status:'actual',source:'mentra',idempotencyKey:'k1'}];
@@ -103,4 +103,11 @@ test('dia cheio: um único aviso, só com quantidades, de manhã e para quem con
 test('recibo: valor por extenso e CPF/CNPJ conferidos',()=>{
  assert.equal(centsInWords(13050),'cento e trinta reais e cinquenta centavos');assert.equal(centsInWords(100),'um real');assert.equal(centsInWords(100000000),'um milhão de reais');assert.equal(centsInWords(121000),'mil duzentos e dez reais');assert.equal(centsInWords(0),'');
  assert.equal(formatTaxId('52998224725'),'529.982.247-25');assert.equal(formatTaxId('52998224724'),null);assert.equal(formatTaxId('11.222.333/0001-81'),'11.222.333/0001-81');assert.equal(formatTaxId('12ABC34501DE35'),'12.ABC.345/01DE-35');assert.equal(formatTaxId(' '),'');
+});
+
+test('corrigir, memória e saúde esperam o aceite dos Termos novos',async t=>{
+ const env=setup(t,{AI_EDIT_ACTIONS:'on',AI_MEMORY:'on',AI_HEALTH:'on'});env.DB.sql.prepare("UPDATE users SET terms_version='2026-12-30.4'").run();await recordConsent(env.DB,'a','ai_health',true);await recordConsent(env.DB,'a','health',true);
+ const before=await ask(env,'apaga o almoço',()=>'Falta aceitar.');assert.doesNotMatch(before.tools.join(),/delete_item|settle_obligation|remember|save_health/);assert.match(before.system,/aceitar os Termos novos/);
+ await recordConsent(env.DB,'a','terms',true);
+ const after=await ask(env,'oi',()=>'Oi!');for(const name of ['delete_item','settle_obligation','remember','save_health_log'])assert.ok(after.tools.includes(name),name);assert.doesNotMatch(after.system,/aceitar os Termos novos/);
 });

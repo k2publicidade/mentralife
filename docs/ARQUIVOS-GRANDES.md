@@ -8,8 +8,8 @@ A ordem importa. Se o servidor for publicado antes da migração, exportar e apa
 
 1. Na conta Cloudflare do Worker, em **Storage & databases > R2 > Overview**, concluir a contratação do R2. Há uma cota grátis, mas a conta precisa de forma de pagamento.
 2. Criar dois buckets privados, sem acesso público: `mentra-life-files` e `mentra-life-files-backup`.
-3. Aplicar `migrations/0024_stored_files.sql` no D1. A 0023 é do PR 6; as duas são independentes.
-4. Publicar o servidor. No Worker, criar os bindings R2 `FILES` (`mentra-life-files`) e `FILES_BACKUP` (`mentra-life-files-backup`).
+3. Aplicar `migrations/0024_stored_files.sql` no D1. A 0023 já está no ar.
+4. Publicar o servidor. Preservar as variáveis já ligadas no Worker (`AI_EDIT_ACTIONS`, `AI_MEMORY`, `AI_HEALTH`, `WHATSAPP_CLOUD_CHAT`): o arquivo de exemplo traz valores desligados. No Worker, criar os bindings R2 `FILES` (`mentra-life-files`) e `FILES_BACKUP` (`mentra-life-files-backup`).
 5. Copiar os `r2_buckets` do `wrangler.production.example.jsonc` para o `wrangler.production.jsonc`. Sem isso, o próximo deploy pelo Wrangler remove os bindings.
 6. Publicar o site e testar com uma conta: guardar um PDF de 10 MB, abrir, excluir de vez.
 
