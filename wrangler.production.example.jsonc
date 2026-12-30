@@ -24,11 +24,23 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "mentra-life-files"
+    },
+    {
+      "binding": "FILES_BACKUP",
+      "bucket_name": "mentra-life-files-backup"
+    }
+  ],
   "ai": {
     "binding": "AI"
   },
   "vars": {
     "DEEPSEEK_MODEL": "deepseek-flash",
+    "FILES_MAX_MB": "10",
+    "FILES_QUOTA_MB": "100",
     "SIX7PAY_ESTABLISHMENT": "440627",
     "SIX7PAY_CHECKOUT": "off",
     "WHATSAPP_CLOUD_CHAT": "off",

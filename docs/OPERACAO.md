@@ -10,7 +10,7 @@ Site na Vercel, inicialmente em `vercel.app`; API, D1, Workers AI e scheduler na
 
 ## Funcionamento entregue
 
-Contas individuais autenticadas têm estado privado dividido em partes transacionais no D1, com revisão otimista, identificador de operação e limite de 5 MB por conta. Arquivos PDF/PNG/JPEG podem ter até 500 KB. Não há R2. Contas novas começam vazias, sem conteúdo fictício.
+Contas individuais autenticadas têm estado privado dividido em partes transacionais no D1, com revisão otimista, identificador de operação e limite de 5 MB por conta. Arquivos PDF/PNG/JPEG de até 500 KB ficam no estado. Com o R2 ativado, Documentos guarda arquivos maiores à parte: ver ARQUIVOS-GRANDES.md. Contas novas começam vazias, sem conteúdo fictício.
 
 Agenda tem calendário mensal, fuso IANA, séries limitadas a cem ocorrências, edição individual ou coletiva revisada, cancelamento e restauração. Tarefas têm prazo, adiamento e até três prioridades. Biblioteca mantém originais, contextos privados Pessoal/Empresa, categorias, favoritos e OCR revisado no navegador; links privados têm destinatário autenticado, expiração e revogação. Contexto Empresa não concede colaboração.
 

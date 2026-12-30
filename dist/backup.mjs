@@ -30,6 +30,7 @@ export async function parseAccountBackup(raw,user){
  for(const m of data.messages)if(!m||!['user','assistant'].includes(m.role)||typeof m.text!=='string'||m.route&&! /^[a-z0-9/_-]+$/i.test(m.route))throw Error('Conversa inválida na cópia.');
  if(healthState(data).readOnly)throw Error('Os registros de saúde desta cópia precisam de revisão.');
  if(data.future!==undefined){data.future=futureState(data);if([...data.future.simulations,...data.future.plans].some(row=>!/^[a-zA-Z0-9_-]{1,120}$/.test(row.id)))throw Error('Simulação ou plano inválido na cópia.');}
+ for(const doc of data.documents)if(doc.fileId!==undefined&&(typeof doc.fileId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(doc.fileId)||!/^[a-f0-9]{64}$/.test(doc.sha256)||!Number.isSafeInteger(doc.fileSize)||doc.fileSize<=0||!['application/pdf','image/png','image/jpeg'].includes(doc.mime)))throw Error('Documento inválido na cópia.');
  for(const doc of data.documents)for(const key of ['fileData','pdfData']){
   const encoded=doc[key];if(encoded===undefined||encoded===null||encoded==='')continue;
   try{
