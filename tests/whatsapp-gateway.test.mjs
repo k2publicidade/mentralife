@@ -183,7 +183,7 @@ test('agente externo: foto lida por OCR, conta a pagar, recibo e documento guard
  const bill=await c.gateway({event:'act',id:'a-1',from,calls:[{name:'create_obligation',arguments:{title:'Conta de luz novembro',kind:'payable',cents:18745,dueDate:'2026-12-20',category:'Moradia'}}]});
  assert.match(bill.body.text,/Conta a pagar cadastrada: Conta de luz novembro, R\$\s187,45, vencimento em 20\/12\/2026/);
  const receipt=await c.gateway({event:'act',id:'a-2',from,calls:[{name:'create_receipt',arguments:{title:'Pintura da sala',type:'income',cents:25000,date:'2026-11-18',payer:'João Lima',payee:'Ana',category:'Serviços',accountName:null,paymentMethod:'pix'}}]});
- assert.match(receipt.body.text,/Recibo gerado: Pintura da sala, R\$\s250,00, pago por João Lima a Ana em 18\/11\/2026/);
+ assert.match(receipt.body.text,/Recibo pronto: Pintura da sala, R\$\s250,00, de João Lima para Ana, 18\/11\/2026/);
  assert.match((await c.gateway({event:'act',id:'a-3',from,calls:[{name:'save_document',arguments:{title:'Comprovante luz',area:'documentos',category:'Comprovantes',note:null,importantDate:null}}]})).body.error,/não permitida/);
  const save={event:'act',id:'a-4',from,attachment:{data:photo,name:'img_123.jpeg',text:'Valor: R$ 187,45'},calls:[{name:'save_document',arguments:{title:'Comprovante luz',area:'documentos',category:'Comprovantes',note:'Pix de R$ 187,45 em 18/11/2026',importantDate:null}}]};
  assert.match((await c.gateway(save)).body.text,/Documento guardado: Comprovante luz, em Documentos/);

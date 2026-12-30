@@ -22,7 +22,7 @@ test('confirmação: data como se fala e sem citar conta não informada',()=>{
  assert.equal(text([spend('2020-03-07')]),'Registrei Almoço: R$ 35,00, em 07/03/2020.');
  const bank=text([call('create_account',{name:'Itaú',kind:'bank'}),spend(day(0),'Itaú')]);assert.match(bank,/R\$ 35,00, hoje, na conta “Itaú”\./);
  const receipt=text([call('create_receipt',{title:'Aluguel',type:'expense',cents:100000,date:day(0),payer:'Ana',payee:'João',category:'Moradia',accountName:null,paymentMethod:'pix'})]);
- assert.match(receipt,/O lançamento foi registrado e o PDF/);assert.doesNotMatch(receipt,/não informada/);
+ assert.match(receipt,/Já registrei o valor\. O PDF também fica/);assert.doesNotMatch(receipt,/não informada/);
 });
 
 test('cumprimento: a IA sabe que é cliente e o primeiro nome, sem levar símbolos do cadastro',async()=>{

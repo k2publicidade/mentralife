@@ -19,7 +19,7 @@ export function agendaPreview(state,today,days=7){
   tasksDue:tasks.filter(t=>t.dueDate===date).slice(0,15).map(t=>text(t.title)),
   billsDue:bills.filter(o=>o.dueDate===date).slice(0,10).map(o=>({title:text(o.title),kind:o.kind==='payable'?'a pagar':'a receber',remainingCents:o.cents-(o.settledCents||0)}))};});
 }
-export function accountAIContext(data,now=new Date(),{question='',journeyId}={}){
+export function accountAIContext(data,now=new Date(),{question='',journeyId,health=null}={}){
  const state=data&&typeof data==='object'?data:{};
  const timeZone=validTimeZone(state.profile?.timeZone)?state.profile.timeZone:'UTC',today=dateInZone(now,timeZone);
  const terms=[...new Set(normalize(question).match(/[a-z0-9]{4,}/g)||[])].slice(0,40);
@@ -43,5 +43,6 @@ export function accountAIContext(data,now=new Date(),{question='',journeyId}={})
   selectedJourney:journey?{...fields(journey,['title','goal','status','context','time','audience','resources','skills','interests','barrier','priority'],600),steps:{total:list(journey.steps).length,included:list(journey.steps).slice(0,100).map(s=>fields(s,['title','description','dueDate','status'],600)),truncated:list(journey.steps).length>100}}:null,
   plan:state.plan?fields(state.plan,['title','goal','minutes','resource']):null,
   agenda:agendaPreview(state,today),
-  excluded:['health','documents','files','inbox','credentials']});
+  ...(health?{health}:{}),
+  excluded:[...(health?[]:['health']),'documents','files','inbox','credentials']});
 }

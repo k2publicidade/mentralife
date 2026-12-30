@@ -39,7 +39,7 @@ const data=async(env,id='a')=>(await readState(env.DB,id)).data;
 test('desligado: nenhuma ferramenta nem lista de edição é enviada, e uma chamada forjada é recusada',async t=>{
  for(const flag of ['','off']){
   const env=setup(t,flag);
-  await assert.rejects(ask(env,'apaga a tarefa do pão',(_f,view,p)=>{assert.equal(view,undefined);assert.equal(p.tools.length,6);assert.match(p.messages[0].content,/Exclusões, alterações/);return [call('delete_item',{ref:'t1'})];}),{status:422});
+  await assert.rejects(ask(env,'apaga a tarefa do pão',(_f,view,p)=>{assert.equal(view,undefined);assert.equal(p.tools.length,7);assert.match(p.messages[0].content,/Exclusões, alterações/);return [call('delete_item',{ref:'t1'})];}),{status:422});
   assert.equal((await data(env)).tasks.length,2);
  }
 });
@@ -65,7 +65,7 @@ test('compromisso remarcado ou cancelado muda só a data escolhida da série e p
  const env=setup(t);
  await ask(env,'passa o dentista de janeiro para as 16h',f=>[call('update_event',{ref:f('events',{date:'2099-01-10'}),time:'16:00'})]);
  const r=await ask(env,'cancela o dentista de fevereiro',f=>[call('delete_item',{ref:f('events',{date:'2099-02-10'})})]);
- const s=await data(env);assert.equal(s.events[0].time,'16:00');assert.equal(s.events[0].cancelled,undefined);assert.equal(s.events[1].time,'14:00');assert.equal(s.events[1].cancelled,true);assert.match(r.text,/restaurar/);
+ const s=await data(env);assert.equal(s.events[0].time,'16:00');assert.equal(s.events[0].cancelled,undefined);assert.equal(s.events[1].time,'14:00');assert.equal(s.events[1].cancelled,true);assert.match(r.text,/desfazer/);
 });
 
 test('apagar diz exatamente o que saiu; conta a pagar fica como cancelada; documento recente vai para a lixeira',async t=>{

@@ -20,17 +20,38 @@ Com `AI_EDIT_ACTIONS` em `on`, o chat e o WhatsApp também corrigem e apagam o q
 
 | Registro | Corrigir | Apagar |
 | --- | --- | --- |
-| Tarefa | nome, categoria, prazo, concluir e reabrir | definitivo |
+| Tarefa | nome, categoria, prazo, concluir e reabrir | sai da lista; volta com "desfaz" |
 | Compromisso | nome, data, horário e duração, só na data escolhida | fica cancelado e pode ser restaurado |
-| Lançamento | todos os campos; transferência não | definitivo |
+| Lançamento | todos os campos; transferência não | sai da lista; volta com "desfaz" |
 | Conta a pagar ou a receber | nome, valor, vencimento e categoria, se não houver pagamento | fica cancelada, se não houver pagamento |
 | Documento | não | vai para a lixeira, só se foi guardado na conversa recente |
 
 - **Escolha do registro:** a IA recebe até 15 registros de cada tipo, com referências curtas que só valem naquele pedido. Primeiro vêm os que a conversa acabou de criar, depois os que combinam com o texto. Fora da lista, a ação é recusada.
-- **Sem lixeira:** lançamento e tarefa apagados não voltam. A resposta traz nome, valor, data e conta, para a pessoa poder registrar de novo.
+- **Desfazer:** cada pedido que grava deixa em `state.undo` só o que mudou, por 30 dias e até 10 pedidos (`server/ai-undo.mjs`). "Desfaz" volta o pedido inteiro. Se o registro foi alterado depois, nada muda e a Mentra explica. Só vale para pedidos feitos com a chave ligada.
+- **Marcar como paga:** "paguei a luz" baixa a conta em aberto e cria o lançamento, inclusive pagamento parcial. Só registra, nunca paga.
 - **Tudo ou nada:** se uma ação do pedido falhar, nenhuma é gravada.
 
 **Antes de ligar:** os Termos de Uso (`dist/legal.mjs`) dizem que a IA não edita nem exclui registros. O texto precisa ser atualizado e publicado antes, com nova `termsVersion` e o prazo de aviso previsto. Depois, testar com a IA real, inclusive pedidos ambíguos: os testes automáticos simulam a escolha da IA.
+
+## Recibo
+
+`create_receipt` gera um recibo por pedido, com valor por extenso, CPF ou CNPJ quando informado e linha para assinar. Pela API oficial, o PDF vai na própria conversa do WhatsApp; se o envio do arquivo falhar, segue a resposta em texto. No chat do aplicativo aparece o botão **Baixar recibo**.
+
+## PDF pelo WhatsApp
+
+Até 5 páginas, 500 KB e 20 PDFs por pessoa por mês (`WHATSAPP_PDF_MONTHLY` muda o número). Acima disso a Mentra pede para colocar direto em Documentos, no aplicativo. Acima de 500 KB, só manda para o aplicativo se o espaço de arquivos grandes (`FILES`, no R2) estiver ativo.
+
+## Dia cheio
+
+Com cinco ou mais itens no dia, `server/whatsapp-digest.mjs` manda um único aviso, das 9h às 12h, só com quantidades. Só para quem escreveu nas últimas 23 horas: fora dessa janela a Meta exige um modelo aprovado e pago. `WHATSAPP_DIGEST=off` desliga.
+
+## Jeito de falar, memória e saúde
+
+- **Jeito de falar** (`server/persona.mjs`): sempre ativo. A palavra de fé pode ser desligada em Meu espaço ou pedindo na conversa (`profile.faithMessages`). Em sofrimento sério, a orientação é acolher e indicar ajuda (CVV 188).
+- **Memória** (`AI_MEMORY`, desligada por padrão): fatos curtos em `state.aiMemories`, que a pessoa vê, apaga e desliga em Meu espaço. Senhas, documentos, cartão e saúde ficam de fora.
+- **Saúde** (`AI_HEALTH`, desligada por padrão): exige a autorização de saúde e outra própria, `ai_health` (migração 0023). Ao revogar, os registros de saúde deixam de ir à IA; frases já escritas na conversa continuam no histórico.
+
+`AI_EDIT_ACTIONS`, `AI_MEMORY` e `AI_HEALTH` só devem ser ligadas depois que os novos textos dos Termos e do Aviso de Privacidade forem aprovados e publicados.
 
 ## Publicar
 

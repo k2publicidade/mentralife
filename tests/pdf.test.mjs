@@ -58,14 +58,13 @@ test('standalone payment record contains informed parties, value, date, reason a
  assert.ok(pdf.streams.some(stream=>/46 [\d.]+ m 385 [\d.]+ l S/.test(stream)),'blank signature line');
 });
 
-test('standalone receipt delegates to the existing draft and includes an optional observation',()=>{
+test('standalone receipt is ready to deliver and includes an optional observation',()=>{
  const data={...sample,documentType:'receipt',note:'Assinar somente após revisar os dados.'};
  assert.deepEqual(createPaymentDocumentPdf(data),createReceiptPdf(data));
  const visible=normalize(inspectPdf(createPaymentDocumentPdf(data)).visibleText);
- assert.ok(visible.includes('Rascunho de recibo de pagamento'));
+ assert.ok(visible.includes('Recibo Valor: R$ 130,00'));assert.ok(visible.includes('(cento e trinta reais)'));assert.doesNotMatch(visible,/rascunho|fiscal/i);
  assert.ok(visible.includes('OBSERVAÇÃO Assinar somente após revisar os dados.'));
  assert.ok(visible.includes('Assinatura de quem recebeu'));
- assert.ok(visible.includes('não confirma automaticamente pagamento ou quitação'));
 });
 
 test('standalone record supports paymentMethod and motivo fallbacks without ledger data',()=>{

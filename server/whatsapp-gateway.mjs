@@ -14,7 +14,7 @@ import {readUpload} from '../dist/uploads.mjs';
 import {cloudSummary} from './whatsapp-cloud.mjs';
 import {accountEntitlement,consume,exhausted,limitMessage,NO_WHATSAPP} from './usage.mjs';
 import {trialWhatsappMessage} from './trial.mjs';
-import {readMedia,mediaKind,fromBase64,READ_LIMIT} from './vision.mjs';
+import {readMedia,mediaKind,fromBase64,pdfPages,READ_LIMIT} from './vision.mjs';
 
 export const gatewayConfigured=env=>/^[a-f0-9]{64}$/.test(env.WHATSAPP_GATEWAY_SECRET||'');
 const SETTINGS_KEY='whatsapp_gateway',ONLINE_WINDOW=150000,QR_WINDOW=90000,FRESH_WINDOW=600000;
@@ -82,7 +82,7 @@ async function appendConversation(db,user,requestId,question,answer){
  return false;
 }
 
-async function converse(env,user,messageId,text,plans,{attachment,attachmentKey,label,timeoutMs,...options}={}){
+async function converse(env,user,messageId,text,plans,{attachment,attachmentKey,label,timeoutMs,onReceipt,...options}={}){
  const requestId='wa_'+(await digest(messageId)).slice(0,40),shown=label||text;let reply;
  for(let attempt=0;;attempt++){
   const personal=await readState(env.DB,user.id);
@@ -90,9 +90,13 @@ async function converse(env,user,messageId,text,plans,{attachment,attachmentKey,
   try{reply=await chat(env,user,{messages:[...history,{role:'user',content:text}],requestId,revision:personal.revision,...(attachment?{attachment}:{})},plans,{...(options.fetcher?{fetcher:options.fetcher}:{}),timeoutMs:timeoutMs?.(),attachmentKey,channel:'whatsapp',fingerprintLast:true});break;}
   catch(error){if(error.status===409&&attempt<2&&/atualizad|mudou/i.test(error.message))continue;throw error;}
  }
+ sendReceipt(reply,onReceipt);
  if(!reply.actions?.length&&!await appendConversation(env.DB,user,requestId,shown,reply.text))console.error('whatsapp_history_deferred');
  return reply.text;
 }
+
+// Recibo criado neste pedido: a API oficial manda o PDF junto da resposta (server/whatsapp-cloud.mjs).
+const sendReceipt=(reply,onReceipt)=>{const id=reply.actions?.find(a=>a.receipt?.documentId)?.receipt.documentId;if(id)onReceipt?.(id);};
 
 // No teste grátis, a mensagem do dia acompanha a primeira resposta. Só sai se ficou gravada na conversa: assim não repete no app.
 async function withTrialMessage(env,user){
@@ -104,10 +108,11 @@ async function withTrialMessage(env,user){
 }
 
 // Resultado já gravado para esta mensagem: uma nova tentativa não baixa o arquivo nem chama a IA outra vez.
-async function savedAnswer(db,user,m,text){
+async function savedAnswer(db,user,m,text,onReceipt){
  const requestId='wa_'+(await digest(m.id)).slice(0,40),row=await db.prepare('SELECT result FROM ai_requests WHERE user_id=? AND request_id=?').bind(user.id,requestId).first();
  if(!row?.result)return null;
- const result=JSON.parse(row.result),shown=m.kind==='audio'?'🎤 Áudio enviado pelo WhatsApp':m.kind==='text'?text:(text+'\n📎 '+(m.filename||'arquivo enviado pelo WhatsApp')).trim();
+ const result=JSON.parse(row.result);sendReceipt(result,onReceipt);
+ const shown=m.kind==='audio'?'🎤 Áudio enviado pelo WhatsApp':m.kind==='text'?text:(text+'\n📎 '+(m.filename||'arquivo enviado pelo WhatsApp')).trim();
  if(!result.actions?.length)await appendConversation(db,user,requestId,shown,result.text);
  return whatsappText(result.text);
 }
@@ -116,7 +121,7 @@ async function savedAnswer(db,user,m,text){
  * Trata uma mensagem recebida e devolve o texto da resposta, ou null quando não há o que responder.
  * Opções da API oficial (server/whatsapp-cloud.mjs): freshWindow (idade máxima), retryable (lança as falhas
  * passageiras para a fila tentar de novo; repetir é seguro), timeoutMs (tempo restante) e onAdmitted (conta
- * reconhecida; devolver false encerra sem responder).
+ * reconhecida; devolver false encerra sem responder) e onReceipt (identificador do recibo criado, para enviar o PDF).
  */
 export async function handleMessage(env,m,plans,options={}){
  const db=env.DB,ids=[...new Set([m.from,m.alt].filter(validSender))],userId=ids.find(validUserId)||null,{retryable}=options;
@@ -162,7 +167,7 @@ export async function handleMessage(env,m,plans,options={}){
  if(userId&&userId!==m.from)await db.prepare('INSERT OR IGNORE INTO whatsapp_identities(user_id,wa_user_id) VALUES(?,?)').bind(user.id,userId).run();
  if(options.onAdmitted&&!await options.onAdmitted(user))return null;
  const transient=error=>retryable&&(!error.status||[409,502,503].includes(error.status)||error.status===429&&/ocupada/.test(error.message));
- if(retryable){const answered=await savedAnswer(db,user,m,text);if(answered)return answered;}
+ if(retryable){const answered=await savedAnswer(db,user,m,text,options.onReceipt);if(answered)return answered;}
  // Antes de baixar ou transcrever: sem cota, não há o que processar.
  if(await spent())return once('limit',limitMessage(allowed,'whatsapp'));
  let question=text,extra={};
@@ -173,8 +178,9 @@ export async function handleMessage(env,m,plans,options={}){
   else try{bytes=Uint8Array.from(atob(m.audio),c=>c.charCodeAt(0));}catch{return 'Não consegui ouvir este áudio. Tente enviar novamente ou escreva sua mensagem.';}
   try{question=(await transcribeAudio(env,user.id,bytes,m.mime||'audio/ogg',options.timeoutMs?{timeoutMs:options.timeoutMs()}:{})).text;}catch(error){if(env.AI&&transient(error))throw error;return error.status===503?'Ainda não consigo ouvir áudios por aqui. Pode me escrever?':error.status?error.message:'Não consegui ouvir este áudio. Pode me escrever?';}
  }else if(m.load&&['image','document'].includes(m.kind)){
-  let file;try{file=await fileAttachment(env,user,await m.load(READ_LIMIT),m.filename);}
-  catch(error){if(transient(error))throw error;return error.status===413?'Este arquivo passa de 2 MB. Envie uma foto ou um PDF menor.':error.message;}
+  const pdf=/pdf/i.test(m.mime||'')||/\.pdf$/i.test(m.filename||'');
+  let file;try{file=await fileAttachment(env,user,await m.load(pdf?STORE_LIMIT:READ_LIMIT),m.filename,m.id,site);}
+  catch(error){if(transient(error))throw error;return error.status===413&&pdf?tooHeavy(env,site):error.status===413?'Este arquivo passa de 2 MB. Envie uma foto ou um PDF menor.':error.message;}
   question=text||'Enviei este arquivo para você cadastrar.';extra={attachment:file.attachment,attachmentKey:file.key,label:(text+'\n📎 '+file.name).trim()};
  }else if(m.kind!=='text')return m.load?'Por aqui eu entendo texto, áudios, fotos e PDFs. Pode me enviar de uma dessas formas?':'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
  if(!question)return null;
@@ -213,7 +219,20 @@ async function agentContext(env,b,plans){
  return {context:full,brief:head+'\nOs dados desta conta não foram anexados por serem extensos: chame a ferramenta consultar_mentra antes de responder sobre agenda, tarefas ou finanças.',name:first};
 }
 
-const READS_PER_DAY=60,STORE_LIMIT=500*1024,VISION_LIMIT=1150*1024;
+const READS_PER_DAY=60,STORE_LIMIT=500*1024,VISION_LIMIT=1150*1024,PDF_PAGES=5;
+const documentsLink=site=>site+'/#/arquivos/documentos/guardar';
+const tooBig=site=>`Esse documento é grandinho para eu guardar por aqui: pelo WhatsApp vou até ${PDF_PAGES} páginas e 500 KB. 💚 Coloca ele direto em Documentos, no aplicativo, que fica guardado com segurança: ${documentsLink(site)}`;
+// Acima de 500 KB o aplicativo só guarda com o espaço de arquivos grandes (FILES) ativo; sem ele, não manda a pessoa para lá à toa.
+const tooHeavy=(env,site)=>env.FILES?tooBig(site):'Esse documento passa de 500 KB, e ainda não consigo guardar arquivos desse tamanho. 💚 Se tiver uma versão menor, ou uma foto da parte principal, me manda que eu cuido.';
+// PDFs lidos por pessoa e por mês no WhatsApp: 20, ou o número em WHATSAPP_PDF_MONTHLY.
+const pdfLimit=env=>/^\d{1,4}$/.test(env.WHATSAPP_PDF_MONTHLY||'')?Number(env.WHATSAPP_PDF_MONTHLY):20;
+async function countPdf(env,userId,messageId){
+ const now=new Date(),prefix=`wa_pdf:${userId}:${now.toISOString().slice(0,7)}:`,key=prefix+(await digest(messageId)).slice(0,32);
+ // Uma linha por mensagem: a nova tentativa da fila não conta duas vezes.
+ const row=await env.DB.prepare('SELECT COUNT(*) AS used,SUM(CASE WHEN key=?1 THEN 1 ELSE 0 END) AS again FROM rate_limits WHERE key>=?2 AND key<?3').bind(key,prefix,prefix+'~').first();
+ if(row.again)return true;if(row.used>=pdfLimit(env))return false;
+ await env.DB.prepare('INSERT OR IGNORE INTO rate_limits VALUES(?,1,?)').bind(key,Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,2)).run();return true;
+}
 async function countRead(db,userId){
  const day=Math.floor(Date.now()/86400000),row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(`wa_read:${userId}:${day}`,(day+1)*86400000).first();
  return row.count<=READS_PER_DAY;
@@ -221,8 +240,13 @@ async function countRead(db,userId){
 const READS_MESSAGE=`Limite de ${READS_PER_DAY} leituras de arquivo por dia atingido. Tente amanhã ou digite as informações.`;
 
 // Foto ou PDF recebido pela API oficial, no mesmo formato do anexo do chat do aplicativo (server/attachments.mjs).
-async function fileAttachment(env,user,bytes,filename){
+async function fileAttachment(env,user,bytes,filename,messageId,site){
  const kind=mediaKind(bytes);if(!kind)problem('Só consigo ler foto (JPEG ou PNG) ou PDF. Pode enviar em um desses formatos?',415);
+ if(kind.ext==='pdf'){
+  if(bytes.length>STORE_LIMIT)problem(tooHeavy(env,site),422);
+  if(await pdfPages(bytes)>PDF_PAGES)problem(tooBig(site),422);
+  if(!await countPdf(env,user.id,messageId))problem(`Este mês eu já li ${pdfLimit(env)} PDFs seus por aqui, que é o meu limite no WhatsApp. 💚 Este você consegue guardar direto no aplicativo, em Documentos: ${documentsLink(site)}`,429);
+ }
  if(!await countRead(env.DB,user.id))problem(READS_MESSAGE,429);
  const pdf=kind.ext==='pdf',name=(String(filename||'').replace(/\.[a-z0-9]{1,5}$/i,'').trim()||(pdf?'documento-whatsapp':'foto-whatsapp'))+'.'+kind.ext;
  const store=bytes.length<=STORE_LIMIT&&kind.ext!=='webp',seen=!pdf&&bytes.length<=VISION_LIMIT;
