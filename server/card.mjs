@@ -247,6 +247,19 @@ function billingNotice(sub,next,now){
  return null;
 }
 
+/**
+ * Sem plano ativo, a conta só usa o que leva ao cartão e aos próprios dados (server/worker.mjs e dist/access-gate.mjs).
+ * Administração nunca trava, e nada trava enquanto o cartão estiver desligado, porque não haveria como sair da página.
+ * O teste só é cobrado depois do último dia: enquanto a cobrança automática não responde, o acesso continua.
+ */
+export async function accessLocked(env,user,now=Date.now()){
+ if(user.role==='admin'||!cardConfigured(env))return false;
+ const sub=await env.DB.prepare('SELECT s.status,s.current_period_end,s.auto_renew,s.renewal_error,p.user_id AS card FROM subscriptions s LEFT JOIN payment_methods p ON p.user_id=s.user_id WHERE s.user_id=?').bind(user.id).first();
+ if(sub?.status!=='active')return true;
+ if(sub.current_period_end==null||sub.current_period_end>now)return false;
+ return !(sub.card&&sub.auto_renew&&!sub.renewal_error&&now-sub.current_period_end<2*60*minute);
+}
+
 /** O que Planos, Hoje e Meu espaço mostram sobre cartão, teste e próxima cobrança. */
 export async function billingInfo(env,user,plans,now=Date.now()){
  const db=env.DB,[sub,card]=await Promise.all([

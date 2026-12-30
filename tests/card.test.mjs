@@ -225,7 +225,7 @@ test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, avi
  t.mock.method(globalThis,'fetch',async(url,options)=>String(url).includes('deepseek')?Response.json({choices:[{finish_reason:'stop',message:{content:'ok'}}]}):pay(url,options));
  const chat=()=>call('chat',{messages:[{role:'user',content:'Oi'}]},user.cookie);
  assert.equal((await call('six7pay/checkout',{plan:'mentra_mensal',acceptTerms:true},user.cookie)).status,410,'PIX desligado');
- assert.equal((await chat()).status,403,'sem cartão, sem teste');
+ assert.equal((await chat()).status,402,'sem cartão, sem teste');
  assert.equal((await call('card/trial',form({plan:'mentra_trimestral'}),user.cookie)).status,200);
  assert.equal((await chat()).body.usage.app,1);
  const plans=(await loadPlans(DB)).plans,end=DB.sql.prepare('SELECT trial_ends_at t FROM subscriptions').get().t;let n=0;
