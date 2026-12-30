@@ -1,5 +1,5 @@
 -- Um plano em três períodos (mensal, trimestral e anual), teste grátis de 7 dias e contagem separada de app e WhatsApp.
--- Acrescenta colunas e uma tabela e troca o limite diário de áudios: o código anterior continua funcionando com este banco.
+-- Acrescenta colunas e duas tabelas e troca o limite diário de áudios: o código anterior continua funcionando com este banco.
 -- A migração 0021 é a do Mentra Futuro.
 
 -- Oferta contratada (ex.: mentra_mensal). NULL = contratou antes dos planos novos e mantém preço e
@@ -18,6 +18,16 @@ CREATE TABLE plan_usage(
  whatsapp INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(user_id,period)
 );
+
+-- E-mails da assinatura já enviados (server/email.mjs): um por adesão e um por renovação anual. Sem conteúdo.
+CREATE TABLE subscription_emails(
+ key TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt INTEGER NOT NULL DEFAULT 0,
+ sent_at INTEGER
+);
+CREATE INDEX subscription_emails_user ON subscription_emails(user_id);
 
 -- Mensagens sem limite, áudios também. Fica só uma proteção contra envio automático em massa.
 DROP TRIGGER audio_daily_limit;
