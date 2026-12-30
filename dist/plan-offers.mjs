@@ -43,7 +43,7 @@ export function billingNoticeMarkup(billing,{name=''}={}){
  if(n.kind==='trial'){
   const when=new Date(n.at).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
   title=next?`${first?first+', estou':'Estou'} adorando organizar a vida com você!`:`${first?first+', seu':'Seu'} teste grátis vai até ${when}`;
-  text=next?`A partir de ${when}, a gente continua junto no plano ${next.name}, ${priceText({...next,priceCents:next.cents})}. Você muda ou cancela quando quiser, em Planos.`:'Nada será cobrado, e seus dados continuam guardados.';
+  text=next?`A partir de ${when}, a gente continua junto no plano ${next.name}, ${priceText({...next,priceCents:next.cents})}.`:'Nada será cobrado, e seus dados continuam guardados.';
   if(next)action='Ver meu plano';
  }else if(n.kind==='annual'){
   title=`Seu plano anual renova em ${dateBR(n.at)}`;

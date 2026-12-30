@@ -167,7 +167,7 @@ test('aviso do 5º dia: data, valor e plano no app, e uma única vez junto da re
  const early=end-4*DAY,fifth=end-3*DAY;
  assert.equal((await billingInfo(env,person,plans,early)).notice,null);assert.equal(await trialEndingText(DB,person,plans,early),null);
  const info=await billingInfo(env,person,plans,fifth);assert.deepEqual(info.notice,{kind:'trial',at:end,renews:true});assert.equal(info.nextCharge.cents,58800);assert.equal(info.nextCharge.installments,12);
- const text=await trialEndingText(DB,person,plans,fifth);assert.match(text,/^Ana, estou adorando.*A partir de .*, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\. Você muda ou cancela quando quiser, em Planos/);
+ const text=await trialEndingText(DB,person,plans,fifth);assert.match(text,/^Ana, estou adorando.*A partir de .*, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\./);
  assert.equal(await trialEndingText(DB,person,plans,fifth+DAY),null,'uma vez só');
  // Um aviso só: enviado no WhatsApp, não aparece no app; e quem viu no app não recebe no WhatsApp.
  assert.equal((await billingInfo(env,person,plans,fifth)).notice,null);

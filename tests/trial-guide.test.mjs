@@ -19,6 +19,6 @@ test('roteiro dos 7 dias: dia certo, textos aprovados e contagem real',()=>{
 });
 test('aviso único antes da cobrança: acolhedor, com data, valor, total e como cancelar',()=>{
  const base={notice:{kind:'trial',at:now},card:{last4:'1111'},nextCharge:{name:'Anual',cents:58800,days:365,installments:12,at:now}};
- const html=billingNoticeMarkup(base,{name:'Ana'});assert.match(html,/Ana, estou adorando organizar a vida com você!/);assert.match(html,/A partir de domingo, 10 de janeiro, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\. Você muda ou cancela quando quiser, em Planos\./);assert.match(html,/data-notice-seen/);
+ const html=billingNoticeMarkup(base,{name:'Ana'});assert.match(html,/Ana, estou adorando organizar a vida com você!/);assert.match(html,/A partir de domingo, 10 de janeiro, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\./);assert.match(html,/data-notice-seen/);
  assert.match(billingNoticeMarkup({...base,nextCharge:null}),/Nada será cobrado/);assert.match(billingNoticeMarkup({notice:{kind:'legacy',at:now}}),/só cobramos se você escolher/);assert.equal(billingNoticeMarkup({}),'');
 });

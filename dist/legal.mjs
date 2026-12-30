@@ -139,7 +139,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   ul([
    '<strong>Para quem:</strong> contas novas que concluem o cadastro, cadastram um cartão de crédito e autorizam a cobrança automática. É um teste por conta, por cartão e por CPF.',
    `<strong>O que inclui:</strong> todas as funções do plano, com até ${LEGAL.trialWhatsappReplies} respostas pelo WhatsApp e ${LEGAL.trialAppReplies} respostas da IA no aplicativo.`,
-   `<strong>Aviso antes de cobrar:</strong> antes de você começar, a tela mostra o valor e a data da primeira cobrança. No 5º dia, enviamos um único aviso, no aplicativo ou no WhatsApp, com a data, o valor e como cancelar. Essas informações ficam sempre em Planos.`,
+   `<strong>Aviso antes de cobrar:</strong> antes de você começar, a tela mostra o valor e a data da primeira cobrança. No 5º dia, enviamos um único aviso, no aplicativo ou no WhatsApp, com a data e o valor. Esses dados e o botão de cancelar ficam sempre em Planos.`,
    `<strong>No fim dos ${LEGAL.trialDays} dias:</strong> cobramos no cartão o período que você escolheu ao começar, e a assinatura passa a renovar. Você pode trocar essa escolha durante o teste.`,
    '<strong>Se cancelar antes do fim:</strong> nada é cobrado, e o acesso termina no último dia do teste.'
   ]),
