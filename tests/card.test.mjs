@@ -156,3 +156,18 @@ test('quem já pagou antes não ganha teste: "Assinar com cartão" cobra o plano
  const other=setup(t),u2=await other.signup('d@example.test');
  assert.equal((await other.call('card',form({plan:undefined,card:{...form().card,number:'5555666677778884'}}),u2.cookie)).status,400);
 });
+
+test('prévia dos preços novos: só a administração vê e paga, em parcelas, sem teste grátis e sem renovação',async t=>{
+ const {DB,env,call,signup}=setup(t),admin=await signup('adm@example.test'),client=await signup('cli@example.test'),calls=six7pay(t);
+ DB.sql.prepare("UPDATE users SET role='admin' WHERE id=?").run(admin.id);
+ const seen=(await call('me',null,admin.cookie)).body;
+ assert.deepEqual(seen.plans.map(p=>[p.id,p.chargeCents,p.installments]),[['premium',58800,12],['plus',19500,3],['essencial',9900,1]]);
+ assert.equal(seen.billing.trialEligible,false);
+ const other=(await call('me',null,client.cookie)).body;assert.deepEqual(other.plans.map(p=>p.chargeCents),[6700,14700,29700]);assert.equal(other.billing.trialEligible,true);
+ assert.deepEqual((await call('plans')).body.plans.map(p=>p.chargeCents),[6700,14700,29700]);
+ const paid=await call('card',form({plan:'premium'}),admin.cookie);assert.equal(paid.status,200,JSON.stringify(paid.body));assert.equal(paid.body.charged,true);
+ const charge=calls.filter(c=>c.body?.card?.token);assert.equal(charge.length,1);assert.equal(charge[0].body.amount,58800);assert.equal(charge[0].body.installments,12);assert.equal(charge[0].body.interest,'STORE');
+ const sub=DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(admin.id);assert.equal(sub.auto_renew,0);assert.equal(sub.status,'active');
+ await cardRenewals(env,sub.current_period_end+1);assert.equal(calls.filter(c=>c.body?.card?.token).length,1,'não renova');
+ const back=await call('six7pay/withdraw',{confirm:true},admin.cookie);assert.equal(back.status,200);assert.equal(back.body.status,'refunded');assert.equal(back.body.amount,58800);
+});

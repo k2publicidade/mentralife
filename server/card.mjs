@@ -174,6 +174,8 @@ export async function cardUpdate(env,user,body,plans=[]){
  // Sem acesso: a primeira cobrança sai agora, pelo mesmo caminho da renovação.
  const row=await db.prepare('SELECT s.user_id,s.plan,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id WHERE s.user_id=?').bind(user.id).first();
  await chargeRenewal(env,row,plans,now);
+ // Compra de teste da administração: uma cobrança só. O cron renovaria pelo preço antigo.
+ if(plan.preview)await db.prepare('UPDATE subscriptions SET auto_renew=0,renewal_next_at=NULL WHERE user_id=?').bind(user.id).run();
  const after=await db.prepare('SELECT status,current_period_end,renewal_error FROM subscriptions WHERE user_id=?').bind(user.id).first();
  const paid=after.status==='active'&&after.current_period_end>now;
  if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o ou pague com PIX.',402);
@@ -207,7 +209,7 @@ export async function billingInfo(env,user,plans){
  const plan=plans.find(p=>p.id===sub?.plan),renews=Boolean(sub?.auto_renew&&card&&sub.current_period_end);
  const charge=renews&&plan?.priceCents?chargeFor(plan,await promoEligible(db,user.id)):null;
  return {
-  cardEnabled:cardConfigured(env),trialEligible:cardConfigured(env)&&await trialEligible(db,user.id),trialDays:CARD.trialDays,verifyCents:CARD.verifyCents,
+  cardEnabled:cardConfigured(env),trialEligible:cardConfigured(env)&&!plans.some(p=>p.preview)&&await trialEligible(db,user.id),trialDays:CARD.trialDays,verifyCents:CARD.verifyCents,
   inTrial:Boolean(sub?.trial_ends_at&&sub.current_period_end&&sub.current_period_end<=sub.trial_ends_at&&sub.current_period_end>Date.now()),
   trialEndsAt:sub?.trial_ends_at??null,autoRenew:Boolean(sub?.auto_renew),
   card:card?{brand:card.brand,last4:card.last4,expMonth:card.exp_month,expYear:card.exp_year}:null,
@@ -230,7 +232,7 @@ async function chargeRenewal(env,row,plans,now){
   .bind(id,row.user_id,plan.id,chargeCents,plan.days,promotional?1:0,now,now+hour,row.user_id,row.user_id).first();
  if(!order)return;
  let client;try{client=JSON.parse(row.client);}catch{client=null;}
- const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:order.amount,installments:1,interest:'STORE',reference_id:S.reference(order),...(client?{client}:{}),card:{token:row.token}},S.reference(order));
+ const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:order.amount,installments:plan.installments||1,interest:'STORE',reference_id:S.reference(order),...(client?{client}:{}),card:{token:row.token}},S.reference(order));
  if(result.status===0||result.status===202||result.status>=500){
   // Sem resposta definitiva: nunca reenviar. A conciliação do PIX procura pelo reference_id.
   await db.prepare("UPDATE six7pay_orders SET status='unknown' WHERE id=? AND status='creating'").bind(id).run();

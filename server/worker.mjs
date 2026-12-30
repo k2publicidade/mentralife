@@ -12,7 +12,7 @@ import {brainRoutes} from './brain.mjs';
 import {whatsappGateway,gatewayAdminRoutes,gatewayConfigured} from './whatsapp-gateway.mjs';
 import {pushRoutes,reconcileReminders,processPush} from './push.mjs';
 import {readState} from './state.mjs';
-import {loadPlans,validateCatalog,pricedPlans,promoEligible} from './catalog.mjs';
+import {loadPlans,validateCatalog,pricedPlans,promoEligible,PREVIEW_PLANS} from './catalog.mjs';
 import {six7payAdminList,six7payCheckout,six7payConfigured,six7payOrder,six7payReady,six7payReconcile,six7payRefund,six7payWithdraw,six7payWithdrawalInfo} from './six7pay.mjs';
 import {LEGAL} from '../dist/legal.mjs';
 import {billingInfo,cardRemove,cardRenewal,cardRenewals,cardTrial,cardUpdate} from './card.mjs';
@@ -56,7 +56,7 @@ export async function handle(req,env,ctx){
  if(path==='/api/whatsapp/webhook')return whatsappWebhook(req,env,ctx);
  if(path==='/api/whatsapp/gateway')return whatsappGateway(req,env,(await loadPlans(db)).plans);
  if(!['GET','HEAD'].includes(req.method)&&!publicOrigins(env,url).has(req.headers.get('origin'))) return json({error:'Origem inválida.'},403);
- const catalog=await loadPlans(db),PLANS=catalog.plans;
+ const catalog=await loadPlans(db);let PLANS=catalog.plans;
  // Prices shown are what this visitor would pay now: promotional for anyone who never paid.
  if(path==='/api/plans'&&req.method==='GET'){const viewer=await session(req,db);return json({plans:pricedPlans(PLANS,await promoEligible(db,viewer?.id)),paymentsConfigured:six7payConfigured(env)});}
  if(path==='/api/recover'&&req.method==='POST'){
@@ -84,6 +84,7 @@ export async function handle(req,env,ctx){
   return json({user:publicUser(user),...(recoveryCode?{recoveryCode}:{})},200,{'Set-Cookie':cookie(token,req)});
  }
  const user=await session(req,db);if(!user)fail('Entre na sua conta para continuar.',401);
+ if(user.role==='admin')PLANS=PREVIEW_PLANS;
  if(path==='/api/feedback'&&req.method==='POST'){
   const b=await body(req),kind=b.kind,page=typeof b.page==='string'?b.page.trim().slice(0,80):'',message=typeof b.message==='string'?b.message.trim():'';
   if(!FEEDBACK_KINDS.includes(kind)||!page||message.length<3||message.length>2000)fail('Escreva entre 3 e 2.000 caracteres e escolha o tipo do relato.');

@@ -8,6 +8,14 @@ export const DEFAULT_PLANS = [
  {id:'plus',name:'Trimestral',description:DESCRIPTION,days:90,priceCents:19990,promoPriceCents:14700,monthlyRequests:2000,currency:'BRL'},
  {id:'premium',name:'Anual',description:DESCRIPTION,days:365,priceCents:49990,promoPriceCents:29700,monthlyRequests:2000,currency:'BRL'}
 ];
+// Preços novos (30/12/2026), só para contas de administração, para uma compra de teste real antes de abrir a
+// todos. A compra cobra na hora, sem teste grátis, e não liga a renovação (server/card.mjs).
+const PREVIEW='Prévia só para a administração. Um plano com tudo incluído.';
+export const PREVIEW_PLANS=[
+ {id:'premium',name:'Anual em 12x de R$ 49',description:PREVIEW+' No cartão, R$ 588 em 12x sem juros.',days:365,priceCents:58800,installments:12},
+ {id:'plus',name:'Trimestral em 3x de R$ 65',description:PREVIEW+' No cartão, R$ 195 em 3x sem juros.',days:90,priceCents:19500,installments:3},
+ {id:'essencial',name:'Mensal de R$ 99',description:PREVIEW,days:30,priceCents:9900,installments:1}
+].map(p=>({...p,promoPriceCents:null,monthlyRequests:2000,currency:'BRL',preview:true}));
 const cents=value=>Number.isInteger(value)&&value>=100&&value<=10000000;
 export function validateCatalog(input){
  if(!Array.isArray(input)||input.length!==PLAN_IDS.length)throw Error('Informe os três planos.');
