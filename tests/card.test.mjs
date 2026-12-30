@@ -25,7 +25,7 @@ function setup(t){
  return {DB,env,call,signup};
 }
 // Six7Pay falsa: guarda cada chamada (sem o corpo do cartão nos logs do teste) e responde conforme o cenário.
-function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789',after='PAID',tokenOn='post',fee=0}={}){
+function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789',after='PAID',tokenOn='post',fee=0,reversal=()=>({status:200})}={}){
  const calls=[];
  t.mock.method(globalThis,'fetch',async(url,options={})=>{
   assert.equal(options.redirect,'manual');
@@ -36,7 +36,7 @@ function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789',after='P
    return Response.json({_id:'cv'+calls.length+'x'.repeat(20),status:verify,amount:body.amount,original_amount:body.amount,establishment:{id:440627},card:{...(tokenOn==='post'?{token}:{}),first4:'4111',last4:'1111'}});
   }
   if(pathname==='/paytime/transactions'&&body.card?.token)return Response.json({_id:'rn'+calls.length+'x'.repeat(20),status:renew,amount:body.amount,original_amount:body.amount,establishment:{id:440627}});
-  if(/\/reversal$/.test(pathname))return Response.json({status:'REFUNDED'});
+  if(/\/reversal$/.test(pathname)){const {status}=reversal(body);return Response.json(status===200?{status:'REFUNDED'}:{error:{code:status===400?'VALIDATION_ERROR':'PAYTIME_ERROR',message:'x'}},{status});}
   if(/^\/paytime\/transactions\/[^/]+$/.test(pathname)){
    const id=pathname.split('/').pop(),sent=calls[Number(id.match(/^..(\d+)x/)?.[1])-1]?.body?.amount??100;
    return Response.json({_id:id,status:typeof after==='function'?after(calls.filter(c=>c.path===pathname).length):after,amount:sent-fee,original_amount:sent,establishment:{id:440627},card:{...(tokenOn==='none'?{}:{token}),first4_digits:'4111'}});
@@ -64,7 +64,7 @@ test('cartão verificado com R$ 1,00 estornado libera 7 dias grátis com renova�
  const charge=calls.find(c=>c.body?.card?.create_token);
  assert.equal(charge.body.payment_type,'CREDIT');assert.equal(charge.body.amount,100);assert.equal(charge.body.installments,1);assert.match(charge.key,/^mentra-cv-/);
  assert.equal(charge.body.client.document,CPF);assert.equal(charge.body.client.email,'ana@example.test');assert.equal(charge.body.client.address.zip_code,'22775042');
- assert.ok(calls.some(c=>/\/reversal$/.test(c.path)&&c.body.amount===100&&/^estorno-cv-/.test(c.key)),'verificação estornada');
+ assert.ok(calls.some(c=>/\/reversal$/.test(c.path)&&/^estorno-cv-/.test(c.key)),'verificação estornada');
  const sub=DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(user.id);
  assert.equal(sub.status,'active');assert.equal(sub.auto_renew,1);assert.ok(Math.abs(sub.current_period_end-(Date.now()+7*DAY))<60000);assert.equal(sub.offer,'mentra_mensal');assert.equal(sub.plan,'essencial');assert.equal(sub.trial_ends_at,sub.current_period_end);
  assert.equal(DB.sql.prepare('SELECT token FROM payment_methods WHERE user_id=?').get(user.id).token,'tok_abc123456789');
@@ -112,9 +112,19 @@ test('sem confirmação no prazo não vira recusa, e o cron devolve o R$ 1,00 qu
  // A linha que a versão anterior gravou como recusa também é conferida.
  DB.sql.exec("UPDATE card_verifications SET status='failed',detail='PENDING'");
  t.mock.restoreAll();calls=six7pay(t,{after:'PAID'});
- await cardRenewals(env,later+60000);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)&&c.body.amount===100).length,1);
+ await cardRenewals(env,later+60000);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)).length,1);
  assert.equal(DB.sql.prepare('SELECT status FROM card_verifications').get().status,'reversed');
  await cardRenewals(env,later+300000);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)).length,1,'devolve uma vez só');
+});
+
+test('estorno: só pedido inválido tenta outro formato; outra recusa fica pendente e o cron tenta de novo',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup();
+ let calls=six7pay(t,{reversal:body=>({status:body.amount?200:400})});assert.equal((await call('card/trial',form(),user.cookie)).status,200);
+ let sent=calls.filter(c=>/\/reversal$/.test(c.path));assert.deepEqual(sent.map(c=>c.body),[{use_account:true},{amount:100}]);assert.equal(new Set(sent.map(c=>c.key)).size,2);
+ assert.equal(DB.sql.prepare('SELECT status FROM card_verifications').get().status,'reversed');
+ t.mock.restoreAll();calls=six7pay(t,{reversal:()=>({status:422})});DB.sql.exec("UPDATE card_verifications SET status='reversal_pending'");
+ await cardRenewals(env,Date.now()+3*60000);sent=calls.filter(c=>/\/reversal$/.test(c.path));assert.equal(sent.length,1);
+ assert.equal(DB.sql.prepare('SELECT status FROM card_verifications').get().status,'reversal_pending');
 });
 
 test('aprovado sem token devolve o valor e não diz que o cartão foi recusado',async t=>{

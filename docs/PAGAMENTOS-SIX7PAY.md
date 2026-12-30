@@ -112,7 +112,7 @@ Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card
 ## Estornos e painel de pagamentos (/admin → Pagamentos)
 
 - A tela lista os últimos 100 pedidos com conta, plano, valor e situação. Mostra também o saldo disponível e o saldo a liberar na Six7Pay e se o checkout está ligado.
-- **Estornar** pede confirmação e chama `POST /paytime/transactions/<id>/reversal` com o valor integral e `Idempotency-Key: estorno-<pedido>`. Repetir o pedido não gera um segundo estorno. Os dias liberados por aquele pagamento saem da assinatura (fica `canceled` se não sobrar período) e o estorno é registrado em `payment_events` e na Atividade.
+- **Estornar** pede confirmação e chama `POST /paytime/transactions/<id>/reversal` com `Idempotency-Key: estorno-<pedido>-conta`. O corpo só com `amount` foi recusado em produção (`400 VALIDATION_ERROR`, 30/12/2026); a [Paytime](https://docs-parceiro.paytime.com.br/docs/estorno-de-transa%C3%A7%C3%A3o) pede `use_account: true`. Se a validação recusar um formato, o Worker tenta o seguinte e registra o motivo em `six7pay_reversal_invalid`. Repetir o pedido não gera um segundo estorno. Os dias liberados por aquele pagamento saem da assinatura (fica `canceled` se não sobrar período) e o estorno é registrado em `payment_events` e na Atividade.
 - Estornos ou chargebacks feitos direto no painel da Six7Pay também são detectados. O cron reconsulta cada pagamento confirmado a cada 6 h durante 35 dias e aplica o mesmo ajuste uma única vez.
 
 ## Sem plano ativo, o app não abre

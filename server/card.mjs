@@ -107,7 +107,7 @@ async function settle(env,tx,data,tries=CARD.pollTries){
 
 // ---------------------------------------------------------------- verificação (R$ 1,00 estornado)
 async function reverseVerification(env,row){
- const result=await S.call(env,'POST',`/paytime/transactions/${encodeURIComponent(row.transaction_id)}/reversal`,{amount:row.amount},'estorno-cv-'+row.id);
+ const result=await S.reverse(env,row.transaction_id,row.amount,'estorno-cv-'+row.id);
  const ok=result.status>=200&&result.status<300&&result.status!==202;
  await env.DB.prepare('UPDATE card_verifications SET status=?,updated_at=? WHERE id=?').bind(ok?'reversed':'reversal_pending',Date.now(),row.id).run();
  if(!ok)console.error(JSON.stringify({event:'card_verification_reversal_pending',id:row.id}));
@@ -133,6 +133,8 @@ async function verifyCard(env,user,parsed){
  }
  if(result.status>=400){const detail=providerMessage(result.data);await mark('failed',{detail});problem('O cartão foi recusado'+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'. Confira os dados ou use outro cartão.',402);}
  const tx=S.transactionId(result.data);
+ // Só nomes de campos, para saber de onde vem o token; nunca valores.
+ console.log(JSON.stringify({event:'card_verification_created',id,status:S.statusOf(result.data),token:Boolean(cardToken(result.data)),keys:Object.keys(result.data??{}).slice(0,40),cardKeys:Object.keys(result.data?.card??{}).slice(0,20)}));
  // Gravada antes de esperar: se algo cair no meio, o cron confere esta transação e devolve o valor.
  if(tx)await mark('unknown',{tx,detail:S.statusOf(result.data)});
  const {data,status,token}=await settle(env,tx,result.data);
@@ -356,7 +358,7 @@ export async function cardRenewals(env,now=Date.now()){
  if(!cardConfigured(env))return;
  const db=env.DB;
  // Verificações de R$ 1,00 cujo estorno não foi confirmado: tenta de novo.
- const pending=(await db.prepare(`SELECT * FROM card_verifications WHERE status IN ('approved','reversal_pending') AND transaction_id IS NOT NULL AND updated_at<? LIMIT 5`).bind(now-minute).all()).results;
+ const pending=(await db.prepare(`SELECT * FROM card_verifications WHERE status IN ('approved','reversal_pending') AND transaction_id IS NOT NULL AND updated_at<? AND updated_at<?-(?-created_at)/20 ORDER BY updated_at LIMIT 5`).bind(now-minute,now,now).all()).results;
  for(const row of pending){try{await reverseVerification(env,row);}catch{console.warn('card_reversal_retry_failed',{id:row.id});}}
  // Verificação sem resposta final: consulta a transação (ou procura pela referência) e estorna se tiver sido aprovada.
  // Inclui as que uma versão anterior (30/12/2026) fechou como recusa enquanto o banco ainda processava.

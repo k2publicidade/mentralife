@@ -42,6 +42,20 @@ async function call(env,method,path,body,idempotencyKey){
  return {status:res.status,data};
 }
 
+// Estorno integral. O pedido só com amount foi recusado pela validação da Six7Pay (30/12/2026); a Paytime documenta
+// use_account (usar o saldo da conta se o valor já foi repassado). Só VALIDATION_ERROR, em que nada foi executado, leva
+// ao formato seguinte; qualquer outra resposta encerra. A chave de idempotência muda com o corpo e é fixa por formato.
+async function reverse(env,tx,amount,key){
+ const bodies=[{use_account:true},{amount},{amount,use_account:true}];let result;
+ for(let i=0;i<bodies.length;i++){
+  result=await call(env,'POST',`/paytime/transactions/${encodeURIComponent(tx)}/reversal`,bodies[i],i?key+'-'+i:key+'-conta');
+  if(result.status!==400&&result.status!==422||result.data?.error?.code!=='VALIDATION_ERROR')break;
+  let detail='';try{detail=JSON.stringify([result.data.error.message,result.data.error.details]);}catch{}
+  console.warn('six7pay_reversal_invalid',{fields:Object.keys(bodies[i]).join(','),detail:detail.replace(/\d[\d .-]{2,}\d/g,'#').slice(0,400)});
+ }
+ return result;
+}
+
 function find(value,test,depth=0){
  if(value==null||depth>5)return;
  if(typeof value==='string')return test(value)?value:undefined;
@@ -209,7 +223,7 @@ async function refundOrder(env,order,source){
  const {DB:db}=env;
  if(order.status!=='paid'||!order.transaction_id)problem('Só um pagamento confirmado pode ser estornado.',409);
  if(order.refunded_at)problem('Este pagamento já foi estornado.',409);
- const result=await call(env,'POST',`/paytime/transactions/${encodeURIComponent(order.transaction_id)}/reversal`,{amount:order.amount},'estorno-'+order.id);
+ const result=await reverse(env,order.transaction_id,order.amount,'estorno-'+order.id);
  if(result.status===0||result.status===202||result.status>=500)
   problem('A Six7Pay não confirmou o estorno agora. Tente de novo: a repetição não gera um segundo estorno.',502);
  if(result.status>=400){
@@ -296,4 +310,4 @@ export async function six7payReconcile(env){
 }
 
 // Usado pela cobrança no cartão (server/card.mjs): mesma chamada, conferência e ativação do PIX.
-export const six7payInternals={call,statusOf,transactionId,amountOf,establishmentOf,activate,refresh,load,daysOf,reference,validId,PAID,CLOSED,OPEN};
+export const six7payInternals={call,reverse,statusOf,transactionId,amountOf,establishmentOf,activate,refresh,load,daysOf,reference,validId,PAID,CLOSED,OPEN};
