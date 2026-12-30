@@ -4,11 +4,13 @@ import worker from '../server/worker.mjs';
 import {integrationDB} from './fixtures/integration-db.mjs';
 import {loadPlans} from '../server/catalog.mjs';
 import {handleMessage} from '../server/whatsapp-gateway.mjs';
+import {six7payReconcile} from '../server/six7pay.mjs';
 import {readState} from '../server/state.mjs';
 import {trialWhatsappMessage} from '../server/trial.mjs';
 import {trialMessage} from '../dist/trial-guide.mjs';
-import {billingInfo,cardRenewals,luhn,validCpf,cardBrand,parseCard} from '../server/card.mjs';
+import {CARD,billingInfo,cardRenewals,luhn,validCpf,cardBrand,parseCard} from '../server/card.mjs';
 
+CARD.pollMs=0;
 const KEY='ssp_test_'+'0'.repeat(40),DAY=86400000,origin='https://site.example.test',backend='https://worker.example.test',secret='a'.repeat(64);
 const NUMBER='4111111111111111',CPF='52998224725';
 const form=(over={})=>({plan:'mentra_mensal',acceptTerms:true,authorizeRenewal:true,
@@ -23,7 +25,7 @@ function setup(t){
  return {DB,env,call,signup};
 }
 // Six7Pay falsa: guarda cada chamada (sem o corpo do cartão nos logs do teste) e responde conforme o cenário.
-function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789'}={}){
+function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789',after='PAID',tokenOn='post',fee=0}={}){
  const calls=[];
  t.mock.method(globalThis,'fetch',async(url,options={})=>{
   assert.equal(options.redirect,'manual');
@@ -31,11 +33,14 @@ function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789'}={}){
   if(pathname==='/paytime/transactions'&&body.card?.create_token){
    if(verify==='UPSTREAM')return Response.json({error:{code:'PAYTIME_ERROR',message:'Falha na comunicacao com o provedor de pagamento',details:{card:'4111 1111 1111 1111',campo:'holder_document'}}},{status:422});
    if(verify==='HTTP402')return Response.json({error:{code:'CARD_REFUSED',message:'Saldo insuficiente'}},{status:402});
-   return Response.json({_id:'cv'+calls.length+'x'.repeat(20),status:verify,amount:body.amount,original_amount:body.amount,establishment:{id:440627},card:{token,first4:'4111',last4:'1111'}});
+   return Response.json({_id:'cv'+calls.length+'x'.repeat(20),status:verify,amount:body.amount,original_amount:body.amount,establishment:{id:440627},card:{...(tokenOn==='post'?{token}:{}),first4:'4111',last4:'1111'}});
   }
   if(pathname==='/paytime/transactions'&&body.card?.token)return Response.json({_id:'rn'+calls.length+'x'.repeat(20),status:renew,amount:body.amount,original_amount:body.amount,establishment:{id:440627}});
   if(/\/reversal$/.test(pathname))return Response.json({status:'REFUNDED'});
-  if(/^\/paytime\/transactions\/[^/]+$/.test(pathname))return Response.json({_id:'x',status:'PAID',establishment:{id:440627}});
+  if(/^\/paytime\/transactions\/[^/]+$/.test(pathname)){
+   const id=pathname.split('/').pop(),sent=calls[Number(id.match(/^..(\d+)x/)?.[1])-1]?.body?.amount??100;
+   return Response.json({_id:id,status:typeof after==='function'?after(calls.filter(c=>c.path===pathname).length):after,amount:sent-fee,original_amount:sent,establishment:{id:440627},card:{...(tokenOn==='none'?{}:{token}),first4_digits:'4111'}});
+  }
   return new Response('{}',{status:404});
  });
  return calls;
@@ -89,13 +94,71 @@ test('falha da operadora não culpa o cartão, guarda o motivo sem números e fi
  assert.equal((await call('me',null,user.cookie)).body.accessLocked,true);
 });
 
+// Caso real de 30/12/2026: a Six7Pay responde PENDING, o banco aprova e a confirmação só aparece na consulta.
+test('PENDING seguido de aprovação libera os 7 dias, devolve o R$ 1,00 e aceita o token vindo da consulta',async t=>{
+ const {DB,call,signup}=setup(t),user=await signup(),calls=six7pay(t,{verify:'PENDING',tokenOn:'get',after:n=>n<3?'PENDING':'PAID'});
+ const r=await call('card/trial',form(),user.cookie);assert.equal(r.status,200,JSON.stringify(r.body));
+ assert.equal(calls.filter(c=>c.body?.card?.create_token).length,1);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)).length,1);
+ assert.equal(DB.sql.prepare('SELECT status FROM card_verifications').get().status,'reversed');
+ assert.equal(DB.sql.prepare('SELECT token FROM payment_methods').get().token,'tok_abc123456789');
+ assert.equal((await call('me',null,user.cookie)).body.accessLocked,false);
+});
+
+test('sem confirmação no prazo não vira recusa, e o cron devolve o R$ 1,00 quando o banco aprova',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup();let calls=six7pay(t,{verify:'PENDING',after:'PENDING'});
+ const r=await call('card/trial',form(),user.cookie);assert.equal(r.status,502);assert.doesNotMatch(r.body.error,/recusad/);
+ assert.equal(DB.sql.prepare('SELECT status FROM card_verifications').get().status,'unknown');
+ const later=Date.now()+3*60000;await cardRenewals(env,later);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)).length,0,'ainda em processamento: nada a devolver');
+ // A linha que a versão anterior gravou como recusa também é conferida.
+ DB.sql.exec("UPDATE card_verifications SET status='failed',detail='PENDING'");
+ t.mock.restoreAll();calls=six7pay(t,{after:'PAID'});
+ await cardRenewals(env,later+60000);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)&&c.body.amount===100).length,1);
+ assert.equal(DB.sql.prepare('SELECT status FROM card_verifications').get().status,'reversed');
+ await cardRenewals(env,later+300000);assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)).length,1,'devolve uma vez só');
+});
+
+test('aprovado sem token devolve o valor e não diz que o cartão foi recusado',async t=>{
+ const {DB,call,signup}=setup(t),user=await signup(),calls=six7pay(t,{verify:'PENDING',tokenOn:'none'});
+ const r=await call('card/trial',form(),user.cookie);assert.equal(r.status,502);assert.match(r.body.error,/aprovou/);assert.doesNotMatch(r.body.error,/recusad/);
+ assert.equal(calls.filter(c=>/\/reversal$/.test(c.path)).length,1);assert.deepEqual({...DB.sql.prepare('SELECT status,detail FROM card_verifications').get()},{status:'reversed',detail:'sem token'});
+});
+
+test('cobrança cheia (anual, 12x): PENDING seguido de aprovação libera na hora; sem confirmação fica em análise e o cron conclui',async t=>{
+ for(const quick of [true,false]){
+  const {DB,env,call,signup}=setup(t),user=await signup();let status=quick?'PAID':'PENDING';
+  // A verificação de R$ 1,00 é confirmada; a cobrança do plano segue o cenário.
+  const calls=six7pay(t,{renew:'PENDING',after:()=>status,fee:900});
+  DB.sql.prepare("INSERT INTO payment_events(event_id,user_id,payload,created_at) VALUES('old',?,'{}',1)").run(user.id);
+  const r=await call('card',form({plan:'mentra_anual'}),user.cookie);assert.equal(r.status,200,JSON.stringify(r.body));
+  const charge=calls.filter(c=>c.body?.card?.token);assert.equal(charge.length,1);assert.equal(charge[0].body.amount,58800);assert.equal(charge[0].body.installments,12);
+  assert.equal(r.body.charged,quick);assert.equal(r.body.pending,!quick);
+  if(!quick){
+   assert.equal(DB.sql.prepare('SELECT status FROM six7pay_orders').get().status,'pending');
+   status='PAID';DB.sql.exec('UPDATE six7pay_orders SET checked_at=0');await six7payReconcile(env);
+   assert.equal(calls.filter(c=>c.body?.card?.token).length,1,'nunca cobra de novo');
+  }
+  assert.equal(DB.sql.prepare('SELECT status FROM six7pay_orders').get().status,'paid');
+  const me=await call('me',null,user.cookie);assert.equal(me.body.accessLocked,false);assert.equal(me.body.billing.renewalError,null);
+  t.mock.restoreAll();
+ }
+});
+
+test('no fim do teste, cobrança em análise não tranca o app; se o banco recusar depois, o aviso muda',async t=>{
+ const {DB,env,call,signup}=setup(t),user=await signup();six7pay(t);await call('card/trial',form(),user.cookie);
+ DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=? WHERE user_id=?').run(Date.now()-1000,Date.now()-1000,user.id);
+ t.mock.restoreAll();const calls=six7pay(t,{renew:'PENDING',after:'FAILED'});await cardRenewals(env);
+ let me=await call('me',null,user.cookie);assert.match(me.body.billing.renewalError,/análise/);assert.equal(me.body.accessLocked,false);
+ DB.sql.exec('UPDATE six7pay_orders SET checked_at=0');await six7payReconcile(env);
+ me=await call('me',null,user.cookie);assert.equal(me.body.billing.renewalError,'Cartão recusado.');assert.equal(me.body.accessLocked,true);assert.equal(calls.filter(c=>c.body?.card?.token).length,1);
+});
+
 test('cartão recusado ou sem autorização de renovação não libera nada',async t=>{
  const {DB,call,signup}=setup(t),user=await signup();
  let calls=six7pay(t,{verify:'HTTP402'});
  const refused=await call('card/trial',form(),user.cookie);assert.equal(refused.status,402);assert.match(refused.body.error,/recusado: Saldo insuficiente/);
  assert.equal(DB.sql.prepare('SELECT status FROM subscriptions WHERE user_id=?').get(user.id).status,'pending');assert.equal(DB.sql.prepare('SELECT COUNT(*) n FROM payment_methods').get().n,0);
- t.mock.restoreAll();calls=six7pay(t,{verify:'PENDING'});
- const pending=await call('card/trial',form(),user.cookie);assert.equal(pending.status,402);
+ t.mock.restoreAll();calls=six7pay(t,{verify:'PENDING',after:'FAILED'});
+ const pending=await call('card/trial',form(),user.cookie);assert.equal(pending.status,402);assert.match(pending.body.error,/recusado pelo banco/);
  const before=calls.length;
  assert.equal((await call('card/trial',form({authorizeRenewal:false}),user.cookie)).status,400);
  assert.equal((await call('card/trial',form({card:{...form().card,number:'4111111111111112'}}),user.cookie)).status,400);

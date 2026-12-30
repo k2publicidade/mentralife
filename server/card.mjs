@@ -11,7 +11,7 @@ import {six7payInternals as S,six7payReady} from './six7pay.mjs';
 import {COMPANY,LEGAL} from '../dist/legal.mjs';
 
 const minute=60000,hour=60*minute,day=24*hour;
-export const CARD={verifyCents:LEGAL.cardVerifyCents,trialDays:LEGAL.trialDays,retryDays:LEGAL.renewalRetryDays,leadMs:2*hour,attemptsPerHour:5};
+export const CARD={verifyCents:LEGAL.cardVerifyCents,trialDays:LEGAL.trialDays,retryDays:LEGAL.renewalRetryDays,leadMs:2*hour,attemptsPerHour:5,pollMs:2000,pollTries:10};
 export const cardConfigured=env=>six7payReady(env)&&env.SIX7PAY_CARD==='on';
 
 // ---------------------------------------------------------------- validação
@@ -84,7 +84,26 @@ function upstreamDetail(result){
  const error=result.data?.error||{};let details='';try{details=error.details?JSON.stringify(error.details):'';}catch{}
  return [result.status,error.code,providerMessage(result.data),details].filter(Boolean).join(' | ').replace(/\d[\d .-]{2,}\d/g,'#').slice(0,400);
 }
-const authPending=data=>String(data?.analyse_status??data?.transaction?.analyse_status??'').toUpperCase()==='WAITING_AUTH';
+const authPending=data=>[data,data?.transaction,...(Array.isArray(data?.antifraud)?data.antifraud:[data?.antifraud])].some(item=>String(item?.analyse_status??'').toUpperCase()==='WAITING_AUTH');
+const REVERSED=['REFUNDED','REVERSED','CHARGEBACK','CHARGEBACKED'];
+const settled=status=>S.PAID.includes(status)||S.CLOSED.includes(status)||REVERSED.includes(status);
+const cardToken=data=>tokenOf({card:data?.card??data?.transaction?.card??data?.data?.card})||tokenOf(data);
+const IN_REVIEW='Cobrança em análise pela operadora.',NO_ANSWER='A operadora não respondeu; conferindo a cobrança.';
+export const REVIEWING=/análise|conferindo/;
+/**
+ * No crédito a Six7Pay responde PENDING ("em processamento") e confirma segundos depois, mesmo quando o banco aprova.
+ * Só PAID é aprovação e só um status de encerramento é recusa; qualquer outro é "ainda não sabemos".
+ */
+async function settle(env,tx,data,tries=CARD.pollTries){
+ let status=S.statusOf(data),token=cardToken(data);
+ for(let i=0;i<tries&&S.validId(tx)&&!settled(status)&&!authPending(data);i++){
+  await new Promise(done=>setTimeout(done,CARD.pollMs));
+  const next=await S.call(env,'GET','/paytime/transactions/'+encodeURIComponent(tx));
+  if(next.status!==200)continue;
+  data=next.data;status=S.statusOf(data);token=token||cardToken(data);
+ }
+ return {data,status,token};
+}
 
 // ---------------------------------------------------------------- verificação (R$ 1,00 estornado)
 async function reverseVerification(env,row){
@@ -113,16 +132,24 @@ async function verifyCard(env,user,parsed){
   problem('A operadora de pagamento não conseguiu conferir o cartão agora. O problema não é com o seu cartão. Tente de novo mais tarde ou fale com '+COMPANY.email+'.',502);
  }
  if(result.status>=400){const detail=providerMessage(result.data);await mark('failed',{detail});problem('O cartão foi recusado'+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'. Confira os dados ou use outro cartão.',402);}
- const tx=S.transactionId(result.data),status=S.statusOf(result.data),token=tokenOf(result.data);
+ const tx=S.transactionId(result.data);
+ // Gravada antes de esperar: se algo cair no meio, o cron confere esta transação e devolve o valor.
+ if(tx)await mark('unknown',{tx,detail:S.statusOf(result.data)});
+ const {data,status,token}=await settle(env,tx,result.data);
  if(!S.PAID.includes(status)){
-  const detail=authPending(result.data)?'autenticação 3DS pedida pelo banco':providerMessage(result.data)||status||'recusado';
-  await mark('failed',{tx,detail});
-  problem(authPending(result.data)?'Seu banco pediu uma autenticação extra que ainda não está disponível aqui. Use outro cartão.':'O cartão foi recusado. Confira os dados ou use outro cartão.',402);
+  if(S.CLOSED.includes(status)||REVERSED.includes(status)){await mark(REVERSED.includes(status)?'reversed':'failed',{tx,detail:providerMessage(data)||status});problem('O cartão foi recusado pelo banco. Confira os dados ou use outro cartão.',402);}
+  const auth=authPending(data);await mark('unknown',{tx,detail:auth?'autenticação 3DS pedida pelo banco':status||'sem status'});
+  console.error(JSON.stringify({event:'card_verification_undecided',id,status,auth}));
+  if(auth)problem('Seu banco pediu uma autenticação extra que ainda não está disponível aqui. Use outro cartão.',402);
+  problem('O banco ainda não confirmou o cartão. Aguarde alguns minutos antes de tentar de novo. Se aparecer uma cobrança de R$ 1,00, ela será estornada.',502);
  }
  await mark('approved',{tx});
- const row={id,transaction_id:tx,amount:CARD.verifyCents};
- if(tx)await reverseVerification(env,row);
- if(!token){await mark(tx?'reversal_pending':'failed',{tx,detail:'sem token'});console.error(JSON.stringify({event:'card_token_missing',id}));problem('Não foi possível vincular este cartão agora. Tente de novo em alguns minutos.',502);}
+ if(tx)await reverseVerification(env,{id,transaction_id:tx,amount:CARD.verifyCents});
+ if(!token){
+  await db.prepare("UPDATE card_verifications SET detail='sem token',status=CASE WHEN transaction_id IS NULL THEN 'unknown' ELSE status END WHERE id=?").bind(id).run();
+  console.error(JSON.stringify({event:'card_token_missing',id,cardKeys:Object.keys(data?.card??{}).slice(0,20)}));
+  problem('O banco aprovou o cartão, mas não foi possível vinculá-lo agora. O valor de R$ 1,00 será estornado. Fale com '+COMPANY.email+'.',502);
+ }
  return {token,transaction:tx};
 }
 
@@ -201,10 +228,10 @@ const startNow=(db,userId,plan,now)=>db.prepare("UPDATE subscriptions SET renewa
 // Sem acesso ativo: a primeira cobrança sai na hora, pelo mesmo caminho da renovação.
 async function firstCharge(env,user,plans,now){
  const db=env.DB,row=await db.prepare('SELECT s.user_id,COALESCE(s.renewal_offer,s.offer) AS offer,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id WHERE s.user_id=?').bind(user.id).first();
- await chargeRenewal(env,row,plans,now);
+ await chargeRenewal(env,row,plans,now,CARD.pollTries);
  const after=await db.prepare('SELECT status,current_period_end,renewal_error FROM subscriptions WHERE user_id=?').bind(user.id).first();
  const paid=after.status==='active'&&after.current_period_end>now;
- if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o para continuar.',402);
+ if(!paid&&after.renewal_error&&!REVIEWING.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o para continuar.',402);
  return {charged:paid,pending:!paid};
 }
 
@@ -269,7 +296,7 @@ export async function accessLocked(env,user,now=Date.now()){
  const sub=await env.DB.prepare('SELECT s.status,s.current_period_end,s.auto_renew,s.renewal_error,p.user_id AS card FROM subscriptions s LEFT JOIN payment_methods p ON p.user_id=s.user_id WHERE s.user_id=?').bind(user.id).first();
  if(sub?.status!=='active')return true;
  if(sub.current_period_end==null||sub.current_period_end>now)return false;
- return !(sub.card&&sub.auto_renew&&!sub.renewal_error&&now-sub.current_period_end<2*60*minute);
+ return !(sub.card&&sub.auto_renew&&(!sub.renewal_error||REVIEWING.test(sub.renewal_error))&&now-sub.current_period_end<2*60*minute);
 }
 
 /** O que Planos, Hoje e Meu espaço mostram sobre cartão, teste e próxima cobrança. */
@@ -290,7 +317,7 @@ export async function billingInfo(env,user,plans,now=Date.now()){
 }
 
 // ---------------------------------------------------------------- renovação automática (cron)
-async function chargeRenewal(env,row,plans,now){
+async function chargeRenewal(env,row,plans,now,tries=0){
  const db=env.DB,plan=plans.find(p=>p.id===row.offer);
  const lock=await db.prepare(`UPDATE subscriptions SET renewal_next_at=?,renewal_attempts=renewal_attempts+1 WHERE user_id=? AND auto_renew=1 AND (renewal_next_at IS NULL OR renewal_next_at<=?) RETURNING renewal_attempts`)
   .bind(now+hour,row.user_id,now).first();
@@ -307,17 +334,22 @@ async function chargeRenewal(env,row,plans,now){
  if(result.status===0||result.status===202||result.status>=500){
   // Sem resposta definitiva: nunca reenviar. A conciliação do PIX procura pelo reference_id.
   await db.prepare("UPDATE six7pay_orders SET status='unknown' WHERE id=? AND status='creating'").bind(id).run();
-  await retry('A operadora não respondeu; conferindo a cobrança.');return;
+  await retry(NO_ANSWER);return;
  }
  if(result.status===401||result.status===403){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=?").bind(id).run();console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));await retry('A operadora está indisponível; tentaremos de novo.');return;}
  if(upstreamError(result)){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=?").bind(id).run();console.error(JSON.stringify({event:'six7pay_card_upstream_error',id,status:result.status}));await retry('A operadora está indisponível; tentaremos de novo.');return;}
  if(result.status>=400){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=?").bind(id).run();await retry('Cartão recusado'+(providerMessage(result.data)?': '+providerMessage(result.data):'.'));return;}
- const tx=S.transactionId(result.data),status=S.statusOf(result.data),amount=S.amountOf(result.data);
+ const tx=S.transactionId(result.data);
  if(tx)await db.prepare("UPDATE six7pay_orders SET transaction_id=?,status='pending',checked_at=? WHERE id=?").bind(tx,now,id).run();
+ const {data,status}=await settle(env,tx,result.data,tries),amount=S.amountOf(data);
  if(S.PAID.includes(status)&&tx&&(amount===undefined||amount===order.amount)){await S.activate(db,{...order,transaction_id:tx},now);return;}
- if(!tx||S.CLOSED.includes(status)||status==='REFUSED'){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=? AND status IN ('creating','pending')").bind(id).run();await retry('Cartão recusado'+(providerMessage(result.data)?': '+providerMessage(result.data):'.'));return;}
+ if(!tx&&!S.CLOSED.includes(status)){
+  // Resposta sem identificação: a cobrança pode existir. A conciliação procura pela referência.
+  await db.prepare("UPDATE six7pay_orders SET status='unknown' WHERE id=? AND status='creating'").bind(id).run();await retry(NO_ANSWER);return;
+ }
+ if(S.CLOSED.includes(status)){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=? AND status IN ('creating','pending')").bind(id).run();await retry('Cartão recusado'+(providerMessage(data)?': '+providerMessage(data):'.'));return;}
  // PENDING (por exemplo, análise antifraude): a conciliação conclui; a próxima tentativa só depois do intervalo.
- await retry('Cobrança em análise pela operadora.');
+ await retry(IN_REVIEW);
 }
 
 export async function cardRenewals(env,now=Date.now()){
@@ -326,13 +358,26 @@ export async function cardRenewals(env,now=Date.now()){
  // Verificações de R$ 1,00 cujo estorno não foi confirmado: tenta de novo.
  const pending=(await db.prepare(`SELECT * FROM card_verifications WHERE status IN ('approved','reversal_pending') AND transaction_id IS NOT NULL AND updated_at<? LIMIT 5`).bind(now-minute).all()).results;
  for(const row of pending){try{await reverseVerification(env,row);}catch{console.warn('card_reversal_retry_failed',{id:row.id});}}
- // Verificação sem resposta: procura pela referência e estorna se tiver sido aprovada.
- const unknown=(await db.prepare(`SELECT * FROM card_verifications WHERE status IN ('creating','unknown') AND created_at<? LIMIT 3`).bind(now-2*minute).all()).results;
+ // Verificação sem resposta final: consulta a transação (ou procura pela referência) e estorna se tiver sido aprovada.
+ // Inclui as que uma versão anterior (30/12/2026) fechou como recusa enquanto o banco ainda processava.
+ const unknown=(await db.prepare(`SELECT * FROM card_verifications WHERE (status IN ('creating','unknown') OR (status='failed' AND detail='PENDING' AND transaction_id IS NOT NULL)) AND created_at<? ORDER BY updated_at LIMIT 3`).bind(now-2*minute).all()).results;
  for(const row of unknown){
-  const ref='mentra-cv-'+row.id,found=await S.call(env,'GET','/paytime/dashboard/transactions?q='+encodeURIComponent(ref));
-  const entry=found.status===200?(Array.isArray(found.data?.data)?found.data.data:[]).find(i=>i?.reference_id===ref&&(!env.SIX7PAY_ESTABLISHMENT||String(i.establishment_id)===env.SIX7PAY_ESTABLISHMENT)):null;
-  if(entry&&S.validId(entry.paytime_id)&&S.PAID.includes(String(entry.status).toUpperCase())){await db.prepare("UPDATE card_verifications SET transaction_id=?,status='approved',updated_at=? WHERE id=?").bind(entry.paytime_id,now,row.id).run();await reverseVerification(env,{...row,transaction_id:entry.paytime_id});}
-  else if((entry&&S.CLOSED.includes(String(entry.status).toUpperCase()))||(!entry&&now-row.created_at>day))await db.prepare("UPDATE card_verifications SET status='failed',updated_at=? WHERE id=?").bind(now,row.id).run();
+  const set=(status,tx=null)=>db.prepare('UPDATE card_verifications SET status=?,transaction_id=COALESCE(?,transaction_id),updated_at=? WHERE id=?').bind(status,tx,now,row.id).run();
+  let tx=row.transaction_id,status='',missing=false;
+  if(tx){
+   const found=await S.call(env,'GET','/paytime/transactions/'+encodeURIComponent(tx));
+   if(found.status===200){status=S.statusOf(found.data);console.log(JSON.stringify({event:'card_verification_checked',id:row.id,status,token:Boolean(cardToken(found.data)),cardKeys:Object.keys(found.data?.card??{}).slice(0,20)}));}
+   else missing=now-row.created_at>7*day;
+  }else{
+   const ref='mentra-cv-'+row.id,found=await S.call(env,'GET','/paytime/dashboard/transactions?q='+encodeURIComponent(ref));
+   const entry=found.status===200?(Array.isArray(found.data?.data)?found.data.data:[]).find(i=>i?.reference_id===ref&&(!env.SIX7PAY_ESTABLISHMENT||String(i.establishment_id)===env.SIX7PAY_ESTABLISHMENT)):null;
+   if(entry){status=String(entry.status).toUpperCase();if(S.validId(entry.paytime_id))tx=entry.paytime_id;}
+   else missing=now-row.created_at>day;
+  }
+  if(tx&&S.PAID.includes(status)){await set('approved',tx);await reverseVerification(env,{...row,transaction_id:tx});}
+  else if(REVERSED.includes(status))await set('reversed',tx);
+  else if(S.CLOSED.includes(status)||missing){await db.prepare('UPDATE card_verifications SET detail=? WHERE id=?').bind(status||'não encontrada',row.id).run();await set('failed',tx);}
+  else await set('unknown',tx);
  }
  const plans=(await loadPlans(db)).plans;
  const due=(await db.prepare(`SELECT s.user_id,COALESCE(s.renewal_offer,s.offer) AS offer,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id
