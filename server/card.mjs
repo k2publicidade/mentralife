@@ -8,7 +8,7 @@
 import {problem,randomCode} from './integration-utils.mjs';
 import {loadPlans,neverPaid,sellable} from './catalog.mjs';
 import {six7payInternals as S,six7payReady} from './six7pay.mjs';
-import {LEGAL} from '../dist/legal.mjs';
+import {COMPANY,LEGAL} from '../dist/legal.mjs';
 
 const minute=60000,hour=60*minute,day=24*hour;
 export const CARD={verifyCents:LEGAL.cardVerifyCents,trialDays:LEGAL.trialDays,retryDays:LEGAL.renewalRetryDays,leadMs:2*hour,attemptsPerHour:5};
@@ -54,7 +54,7 @@ export function parseCard(body,user,now=new Date()){
  if(!UF.has(state))problem('Informe a UF com 2 letras.');
  return {
   number,cpf,
-  card:{holder_name:holder,card_number:number,expiration_month:month,expiration_year:year,security_code:cvv},
+  card:{holder_name:holder,holder_document:cpf,card_number:number,expiration_month:month,expiration_year:year,security_code:cvv},
   client:{first_name:parts[0],last_name:parts.slice(1).join(' '),document:cpf,phone,email:user.email,
    address:{street,number:num,...(complement?{complement}:{}),neighborhood,city,state,zip_code:zip}},
   view:{brand:cardBrand(number),last4:number.slice(-4),expMonth:month,expYear:year,holder}
@@ -77,6 +77,13 @@ function tokenOf(value,depth=0){
  return null;
 }
 const providerMessage=data=>{const m=data?.error?.message??data?.message??data?.refusal_reason??data?.acquirer_message;return typeof m==='string'?m.replace(/[\u0000-\u001f]/g,' ').slice(0,160):'';};
+// PAYTIME_ERROR é pedido incompleto ou falha entre a Six7Pay e a operadora, não recusa do banco: nunca culpar o cartão.
+const upstreamError=result=>result.status>=400&&/^(PAYTIME|UPSTREAM)_ERROR$/.test(String(result.data?.error?.code||''));
+/** Motivo técnico para card_verifications.detail, sem nenhum número que possa ser do cartão ou do CPF. */
+function upstreamDetail(result){
+ const error=result.data?.error||{};let details='';try{details=error.details?JSON.stringify(error.details):'';}catch{}
+ return [result.status,error.code,providerMessage(result.data),details].filter(Boolean).join(' | ').replace(/\d[\d .-]{2,}\d/g,'#').slice(0,400);
+}
 const authPending=data=>String(data?.analyse_status??data?.transaction?.analyse_status??'').toUpperCase()==='WAITING_AUTH';
 
 // ---------------------------------------------------------------- verificação (R$ 1,00 estornado)
@@ -100,7 +107,12 @@ async function verifyCard(env,user,parsed){
   problem('Não conseguimos confirmar o cartão agora. Aguarde alguns minutos antes de tentar de novo. Se aparecer uma cobrança de R$ 1,00, ela será estornada.',502);
  }
  if(result.status===401||result.status===403){await mark('failed',{detail:'credencial recusada ('+result.status+')'});console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));problem('O pagamento com cartão está indisponível agora. Tente mais tarde.',503);}
- if(result.status>=400){const detail=providerMessage(result.data);await mark('failed',{detail});problem('O cartão foi recusado'+(detail?': '+detail:'.')+' Confira os dados ou use outro cartão.',402);}
+ if(upstreamError(result)){
+  // Fica 'unknown' para o cron procurar a tentativa pela referência e estornar, se ela tiver sido aprovada.
+  await mark('unknown',{detail:upstreamDetail(result)});console.error(JSON.stringify({event:'six7pay_card_upstream_error',id,status:result.status}));
+  problem('A operadora de pagamento não conseguiu conferir o cartão agora. O problema não é com o seu cartão. Tente de novo mais tarde ou fale com '+COMPANY.email+'.',502);
+ }
+ if(result.status>=400){const detail=providerMessage(result.data);await mark('failed',{detail});problem('O cartão foi recusado'+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'. Confira os dados ou use outro cartão.',402);}
  const tx=S.transactionId(result.data),status=S.statusOf(result.data),token=tokenOf(result.data);
  if(!S.PAID.includes(status)){
   const detail=authPending(result.data)?'autenticação 3DS pedida pelo banco':providerMessage(result.data)||status||'recusado';
@@ -298,6 +310,7 @@ async function chargeRenewal(env,row,plans,now){
   await retry('A operadora não respondeu; conferindo a cobrança.');return;
  }
  if(result.status===401||result.status===403){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=?").bind(id).run();console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));await retry('A operadora está indisponível; tentaremos de novo.');return;}
+ if(upstreamError(result)){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=?").bind(id).run();console.error(JSON.stringify({event:'six7pay_card_upstream_error',id,status:result.status}));await retry('A operadora está indisponível; tentaremos de novo.');return;}
  if(result.status>=400){await db.prepare("UPDATE six7pay_orders SET status='failed' WHERE id=?").bind(id).run();await retry('Cartão recusado'+(providerMessage(result.data)?': '+providerMessage(result.data):'.'));return;}
  const tx=S.transactionId(result.data),status=S.statusOf(result.data),amount=S.amountOf(result.data);
  if(tx)await db.prepare("UPDATE six7pay_orders SET transaction_id=?,status='pending',checked_at=? WHERE id=?").bind(tx,now,id).run();

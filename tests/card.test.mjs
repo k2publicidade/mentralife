@@ -29,6 +29,7 @@ function six7pay(t,{verify='PAID',renew='PAID',token='tok_abc123456789'}={}){
   assert.equal(options.redirect,'manual');
   const {pathname}=new URL(url),body=options.body?JSON.parse(options.body):null;calls.push({method:options.method||'GET',path:pathname,body,key:options.headers?.['Idempotency-Key']});
   if(pathname==='/paytime/transactions'&&body.card?.create_token){
+   if(verify==='UPSTREAM')return Response.json({error:{code:'PAYTIME_ERROR',message:'Falha na comunicacao com o provedor de pagamento',details:{card:'4111 1111 1111 1111',campo:'holder_document'}}},{status:422});
    if(verify==='HTTP402')return Response.json({error:{code:'CARD_REFUSED',message:'Saldo insuficiente'}},{status:402});
    return Response.json({_id:'cv'+calls.length+'x'.repeat(20),status:verify,amount:body.amount,original_amount:body.amount,establishment:{id:440627},card:{token,first4:'4111',last4:'1111'}});
   }
@@ -78,6 +79,14 @@ test('o mesmo cartão ou CPF não ganha outro teste grátis em outra conta',asyn
  assert.equal((await call('card/trial',form(),one.cookie)).status,200);
  const again=await call('card/trial',form(),two.cookie);assert.equal(again.status,409);assert.match(again.body.error,/já usou o teste grátis/);
  const otherCard=await call('card/trial',form({card:{...form().card,number:'5555666677778884'}}),two.cookie);assert.equal(otherCard.status,409,'mesmo CPF');
+});
+
+test('falha da operadora não culpa o cartão, guarda o motivo sem números e fica para conferência',async t=>{
+ const {DB,call,signup}=setup(t),user=await signup();const calls=six7pay(t,{verify:'UPSTREAM'});
+ const r=await call('card/trial',form(),user.cookie);assert.equal(r.status,502);assert.doesNotMatch(r.body.error,/recusado|outro cartão/);assert.match(r.body.error,/não é com o seu cartão/);
+ assert.equal(calls[0].body.card.holder_document,CPF);
+ const row=DB.sql.prepare('SELECT status,detail FROM card_verifications').get();assert.equal(row.status,'unknown');assert.match(row.detail,/PAYTIME_ERROR.*holder_document/);assert.doesNotMatch(row.detail,/4111|1111/);
+ assert.equal((await call('me',null,user.cookie)).body.accessLocked,true);
 });
 
 test('cartão recusado ou sem autorização de renovação não libera nada',async t=>{
