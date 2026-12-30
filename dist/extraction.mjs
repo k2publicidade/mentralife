@@ -1,10 +1,10 @@
 const aborted=()=>new DOMException('Leitura cancelada.','AbortError');
+import {originalBytes as loadBytes} from './stored-files.mjs';
 const assertLive=signal=>{if(signal?.aborted)throw aborted();};
-export function originalBytes(doc){const encoded=doc.fileData||doc.pdfData;if(!encoded)throw Error('Este documento não tem arquivo original.');return Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));}
 export function originalFingerprint(doc){return doc.sha256||doc.fileData||doc.pdfData||null;}
 export async function extractDocumentText(doc,{ocr=true,startPage=1,pageLimit=20,signal,onProgress=()=>{}}={}){
  if(!Number.isInteger(startPage)||startPage<1||!Number.isInteger(pageLimit)||pageLimit<1||pageLimit>20)throw Error('Escolha uma página inicial e no máximo 20 páginas por leitura.');
- assertLive(signal);const bytes=originalBytes(doc);let worker,workerPromise,pdf,loadingTask,renderTask;
+ assertLive(signal);if(doc.fileId)onProgress('Buscando o arquivo guardado…');const bytes=await loadBytes(doc,{signal});assertLive(signal);let worker,workerPromise,pdf,loadingTask,renderTask;
  let rejectAbort;const cancellation=new Promise((_,reject)=>{rejectAbort=reject;});
  const stop=()=>{rejectAbort(aborted());renderTask?.cancel();if(loadingTask)void loadingTask.destroy();if(worker)void worker.terminate();};
  signal?.addEventListener('abort',stop,{once:true});
