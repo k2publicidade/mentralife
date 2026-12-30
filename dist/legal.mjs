@@ -21,7 +21,7 @@ export const LEGAL = {
  // existir, o build de publicação para. Ao aprovar: acerte termsVersion e termsEffectiveDate, retire termsDraft
  // e rode node scripts/legal-pages.mjs. A versão nova pede um novo aceite de quem já tem conta.
  termsDraft: true,
- termsVersion: '2026-12-30.3',
+ termsVersion: '2026-12-30.4',
  termsEffectiveDate: '[data a definir]',
  privacyVersion: '2026-11-26.3',
  effectiveDate: '26/11/2026',
@@ -37,7 +37,6 @@ export const LEGAL = {
  technicalRetentionDays: 30,
  backupRetentionDays: 90,
  trialDays: 7,               // teste grátis com cartão vinculado
- trialNoticeDays: 3,         // aviso antes da primeira cobrança (5º dia do teste)
  annualNoticeDays: 30,       // aviso antes de renovar um plano anual
  cardVerifyCents: 100,       // verificação do cartão, estornada na hora
  renewalRetryDays: [1, 2, 3] // novas tentativas após recusa na renovação
@@ -134,7 +133,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   ul([
    '<strong>Para quem:</strong> contas novas que concluem o cadastro, cadastram um cartão de crédito e autorizam a cobrança automática. É um teste por conta, por cartão e por CPF.',
    `<strong>O que inclui:</strong> todas as funções do plano, com mensagens sem limite no aplicativo e no WhatsApp.`,
-   `<strong>Aviso antes de cobrar:</strong> antes de você começar, a tela mostra o valor e a data da primeira cobrança. No 5º dia, enviamos um único aviso, no aplicativo ou no WhatsApp, com a data e o valor. Esses dados e o botão de cancelar ficam sempre em Planos.`,
+   `<strong>Valor e data da cobrança:</strong> aparecem na tela antes de você começar e ficam sempre em Planos, junto do botão de cancelar. Não enviamos outro lembrete antes da primeira cobrança.`,
    `<strong>No fim dos ${LEGAL.trialDays} dias:</strong> cobramos no cartão o período que você escolheu ao começar, e a assinatura passa a renovar. Você pode trocar essa escolha durante o teste.`,
    '<strong>Se cancelar antes do fim:</strong> nada é cobrado, e o acesso termina no último dia do teste.'
   ]),

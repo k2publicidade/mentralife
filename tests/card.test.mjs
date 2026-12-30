@@ -4,7 +4,10 @@ import worker from '../server/worker.mjs';
 import {integrationDB} from './fixtures/integration-db.mjs';
 import {loadPlans} from '../server/catalog.mjs';
 import {handleMessage} from '../server/whatsapp-gateway.mjs';
-import {billingInfo,trialEndingText,cardRenewals,luhn,validCpf,cardBrand,parseCard} from '../server/card.mjs';
+import {readState} from '../server/state.mjs';
+import {trialWhatsappMessage} from '../server/trial.mjs';
+import {trialMessage} from '../dist/trial-guide.mjs';
+import {billingInfo,cardRenewals,luhn,validCpf,cardBrand,parseCard} from '../server/card.mjs';
 
 const KEY='ssp_test_'+'0'.repeat(40),DAY=86400000,origin='https://site.example.test',backend='https://worker.example.test',secret='a'.repeat(64);
 const NUMBER='4111111111111111',CPF='52998224725';
@@ -160,21 +163,21 @@ test('quem já pagou antes não ganha teste: "Assinar com cartão" cobra o plano
  assert.equal((await other.call('card',form({plan:undefined,card:{...form().card,number:'5555666677778884'}}),u2.cookie)).status,400);
 });
 
-test('aviso do 5º dia: data, valor e plano no app, e uma única vez junto da resposta do WhatsApp',async t=>{
+test('mensagens do teste no WhatsApp: uma por dia, junto da resposta, sem repetir o que chegou no celular',async t=>{
  const {DB,env,call,signup}=setup(t),user=await signup();six7pay(t);
  await call('card/trial',form({plan:'mentra_anual'}),user.cookie);
  const plans=(await loadPlans(DB)).plans,person={id:user.id,name:'Ana Souza'},end=DB.sql.prepare('SELECT trial_ends_at t FROM subscriptions').get().t;
- const early=end-4*DAY,fifth=end-3*DAY;
- assert.equal((await billingInfo(env,person,plans,early)).notice,null);assert.equal(await trialEndingText(DB,person,plans,early),null);
- const info=await billingInfo(env,person,plans,fifth);assert.deepEqual(info.notice,{kind:'trial',at:end,renews:true});assert.equal(info.nextCharge.cents,58800);assert.equal(info.nextCharge.installments,12);
- const text=await trialEndingText(DB,person,plans,fifth);assert.match(text,/^Ana, estou adorando.*A partir de .*, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\./);
- assert.equal(await trialEndingText(DB,person,plans,fifth+DAY),null,'uma vez só');
- // Um aviso só: enviado no WhatsApp, não aparece no app; e quem viu no app não recebe no WhatsApp.
- assert.equal((await billingInfo(env,person,plans,fifth)).notice,null);
- DB.sql.prepare('UPDATE subscriptions SET trial_notice_at=NULL').run();assert.equal((await call('card/notice',{},user.cookie)).status,200);assert.equal(await trialEndingText(DB,person,plans,fifth),null);
- // Quem cancelou não recebe aviso de cobrança no WhatsApp.
- DB.sql.prepare('UPDATE subscriptions SET auto_renew=0,trial_notice_at=NULL').run();assert.equal(await trialEndingText(DB,person,plans,fifth),null);
- assert.equal((await billingInfo(env,person,plans,fifth)).notice.renews,false);
+ // Meio-dia em São Paulo, no 5º dia do calendário.
+ const start=new Date(end-7*DAY-3*3600000).toISOString().slice(0,10),noon=Date.parse(start+'T15:00:00Z'),fifth=noon+4*DAY,state={messages:[]};
+ const info=await billingInfo(env,person,plans,fifth);assert.equal(info.notice,null,'nada na página');assert.equal(info.nextCharge.cents,58800);assert.equal(info.nextCharge.installments,12);
+ const m=await trialWhatsappMessage(env,person,state,fifth);assert.equal(m.text,trialMessage(5,{name:'Ana'}));
+ assert.equal(await trialWhatsappMessage(env,person,{messages:[m]},fifth),null,'uma vez só');
+ assert.equal(await trialWhatsappMessage(env,person,state,fifth-6*3600000),null,'antes das 8h, não');
+ assert.equal(await trialWhatsappMessage(env,person,state,noon+7*DAY),null,'depois do teste, não');
+ const due=fifth-4*3600000;DB.sql.prepare("INSERT INTO reminder_jobs(id,user_id,due_at,url,status,created_at) VALUES('j',?,?,'/#/mentra','pending',0)").run(user.id,due);
+ DB.sql.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at) VALUES('s',?,'https://x.test','p','a',0)").run(user.id);DB.sql.prepare("INSERT INTO push_deliveries(job_id,subscription_id,status) VALUES('j','s','accepted')").run();
+ assert.equal(await trialWhatsappMessage(env,person,state,fifth),null,'já chegou no celular hoje');assert.ok(await trialWhatsappMessage(env,person,state,fifth-2*DAY));
+ DB.sql.prepare("INSERT INTO reminder_settings VALUES(?,1,'{\"daily\":false}',0)").run(user.id);assert.equal(await trialWhatsappMessage(env,person,state,fifth-2*DAY),null,'quem desligou não recebe');
  // Anual já pago: aviso 30 dias antes de renovar.
  DB.sql.prepare('UPDATE subscriptions SET auto_renew=1,current_period_end=?').run(end+365*DAY);
  assert.equal((await billingInfo(env,person,plans,end+334*DAY)).notice,null);assert.equal((await billingInfo(env,person,plans,end+335*DAY)).notice.kind,'annual');
@@ -216,6 +219,7 @@ test('quem assinou antes não é cobrado sem escolher um plano novo',async t=>{
 });
 
 test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, aviso, cobrança e limites do plano',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse(new Date().toISOString().slice(0,10)+'T15:00:00Z')}); // meio-dia em São Paulo
  const {DB,env,call,signup}=setup(t),user=await signup(),payments=six7pay(t),pay=globalThis.fetch;
  Object.assign(env,{DEEPSEEK_API_KEY:'x'});
  t.mock.method(globalThis,'fetch',async(url,options)=>String(url).includes('deepseek')?Response.json({choices:[{finish_reason:'stop',message:{content:'ok'}}]}):pay(url,options));
@@ -228,9 +232,9 @@ test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, avi
  DB.sql.prepare('INSERT INTO whatsapp_links(user_id,phone,linked_at) VALUES(?,?,0)').run(user.id,'5521900000000');
  const whatsapp=()=>handleMessage(env,{id:'m'+(++n),from:'5521900000000',timestamp:Date.now(),kind:'text',text:'Oi'},plans);
  assert.equal(await whatsapp(),'ok');
- // Sexto dia: a resposta leva o aviso uma vez.
- DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()+2*DAY,Date.now()+2*DAY);
- assert.match(await whatsapp(),/^ok\n\nAna, estou adorando.*3x de R\$\s65 \(R\$\s195 por trimestre\)/);assert.equal(await whatsapp(),'ok');
+ // Quinto dia: a resposta leva a mensagem da Mentra uma vez, e ela fica na conversa.
+ DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()+3*DAY,Date.now()+3*DAY);
+ assert.match(await whatsapp(),/^ok\n\nAna, estou adorando/);assert.equal(await whatsapp(),'ok');assert.match(JSON.stringify((await readState(DB,user.id)).data.messages),/estou adorando/);
  DB.sql.prepare('UPDATE plan_usage SET whatsapp=9000,app=9000').run();
  assert.equal(await whatsapp(),'ok','sem limite no teste');assert.equal((await chat()).status,200);
  // Fim do teste: cobra o trimestral em 3x e continua sem limite.

@@ -6,19 +6,24 @@ import {LEGAL,LEGAL_LINKS} from './legal.mjs';
 import {brl,dateBR,periodLabel as period,priceText,saleOffers as onSale} from './plan-offers.mjs';
 const UF='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
 
-export function renewalConsentText(mode,trialDays=LEGAL.trialDays,verifyCents=LEGAL.cardVerifyCents){
- const verify=`Para verificar o cartão, cobramos ${brl(verifyCents)} e estornamos na hora.`;
- if(mode==='trial')return `Autorizo a cobrança do período escolhido neste cartão em ${dateBR(Date.now()+trialDays*DAY)}, no fim dos ${trialDays} dias grátis, e a cada renovação, até eu cancelar. Cancelando antes, nada é cobrado. ${verify}`;
- if(mode==='renew')return `Autorizo a cobrança automática do plano escolhido neste cartão a partir do fim do meu período atual e a cada novo período, até eu cancelar a renovação. ${verify}`;
- if(mode==='subscribe')return `Autorizo a cobrança do plano escolhido neste cartão agora e a cada novo período, até eu cancelar a renovação. ${verify}`;
- return `Autorizo a cobrança automática da minha assinatura neste cartão a cada novo período, até eu cancelar a renovação. ${verify}`;
+/** Autorização em letra pequena, junto do botão. O valor acompanha o período marcado (consentPrice). */
+export function renewalConsentText(mode,trialDays=LEGAL.trialDays,verifyCents=LEGAL.cardVerifyCents,price='',startsAt=0){
+ const value=price?`<span data-consent-price>${esc(price)}</span>`:'minha assinatura',end='a cada renovação, até eu cancelar em Planos.';
+ const verify=` Verificação do cartão: ${brl(verifyCents)}, devolvido na hora.`;
+ if(mode==='trial')return `Autorizo a cobrança de ${value} neste cartão em ${dateBR(Date.now()+trialDays*DAY)} e ${end}${verify}`;
+ if(mode==='renew')return `Autorizo a cobrança de ${value} neste cartão em ${dateBR(startsAt)} e ${end}${verify}`;
+ if(mode==='subscribe')return `Autorizo a cobrança de ${value} neste cartão agora e ${end}${verify}`;
+ return `Autorizo a cobrança de ${value} neste cartão ${end}${verify}`;
 }
+const chosenPlan=(plans,selected)=>{const list=onSale(plans);return list.find(p=>p.id===selected)||list.find(p=>p.cycle==='mensal')||list[0];};
+/** Troca o valor da autorização quando a pessoa marca outro período. */
+export function consentPrice(form,plans){const target=form.querySelector('[data-consent-price]'),plan=plans.find(p=>p.id===form.querySelector('input[name="plan"]:checked')?.value);if(target&&plan)target.textContent=priceText(plan);}
 
 const field=(label,name,attrs='',help='')=>`<label class="card-field card-field-${name}"><span>${label}</span><input name="${name}" ${attrs}>${help?`<small>${help}</small>`:''}</label>`;
 
 const DAY=86400000;
 function planChoiceMarkup({mode,plans,selected,days,startsAt}){
- const list=onSale(plans),chosen=list.some(p=>p.id===selected)?selected:(list.find(p=>p.cycle==='mensal')||list[0])?.id;
+ const list=onSale(plans),chosen=chosenPlan(plans,selected)?.id;
  const detail=p=>mode==='trial'?`${days} dias grátis, depois ${priceText(p)}`:mode==='renew'?`${priceText(p)}, a partir de ${dateBR(startsAt)}`:`${priceText(p)}. Primeira cobrança agora`;
  return `<fieldset class="card-plans"><legend>${mode==='trial'?'Como prefere continuar depois?':'Período'}</legend>${list.map(p=>`<label class="card-plan"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===chosen?'checked':''} required><span><strong>${esc(p.name)}</strong><small>${detail(p)}</small></span></label>`).join('')}</fieldset>`;
 }
@@ -26,7 +31,7 @@ const termsMarkup=needsTerms=>needsTerms?`<label class="legal-accept"><input typ
 
 /** Trocar de plano com o cartão já salvo: vale na próxima cobrança ou, sem acesso ativo, agora. */
 export function planFormMarkup({mode,plans=[],selected,startsAt,needsTerms=false,days=LEGAL.trialDays}){
- const text=mode==='subscribe'?'Autorizo a cobrança do plano escolhido no cartão salvo agora e a cada novo período, até eu cancelar a renovação.':'Autorizo a cobrança automática do plano escolhido no cartão salvo a partir da próxima cobrança e a cada novo período, até eu cancelar a renovação.';
+ const value=`<span data-consent-price>${esc(priceText(chosenPlan(plans,selected)||{priceCents:0}))}</span>`,text=`Autorizo a cobrança de ${value} no cartão salvo ${mode==='subscribe'?'agora':startsAt?'em '+dateBR(startsAt):'na próxima cobrança'} e a cada renovação, até eu cancelar em Planos.`;
  return `<form id="plan-form" class="card-form" data-mode="${mode}" novalidate>${planChoiceMarkup({mode,plans,selected,days,startsAt})}<label class="legal-accept"><input type="checkbox" name="authorizeRenewal" required><span>${text}</span></label>${termsMarkup(needsTerms)}<p id="plan-form-error" class="form-error" role="alert"></p><button type="submit" class="primary full">${mode==='subscribe'?'Assinar agora':'Confirmar plano'}</button></form>`;
 }
 
@@ -53,7 +58,7 @@ ${field('Bairro','neighborhood','maxlength="80" required')}
 ${field('Cidade','city','autocomplete="address-level2" maxlength="80" required')}
 <label class="card-field card-field-state"><span>UF</span><select name="state" autocomplete="address-level1" required><option value="">UF</option>${UF.map(u=>`<option>${u}</option>`).join('')}</select></label>
 </div></fieldset>
-<label class="legal-accept"><input type="checkbox" name="authorizeRenewal" required><span>${esc(renewalConsentText(mode,days,billing.verifyCents||LEGAL.cardVerifyCents))}</span></label>
+<label class="legal-accept"><input type="checkbox" name="authorizeRenewal" required><span>${renewalConsentText(mode,days,billing.verifyCents||LEGAL.cardVerifyCents,mode==='update'?'':priceText(chosenPlan(plans,selected)||{priceCents:0}),startsAt)}</span></label>
 ${termsMarkup(needsTerms)}
 <p id="card-error" class="form-error" role="alert"></p>
 <button type="submit" class="primary full">${trial?`Começar meus ${days} dias grátis`:mode==='subscribe'?'Assinar com cartão':mode==='renew'?'Salvar cartão e renovação':'Salvar novo cartão'}</button>

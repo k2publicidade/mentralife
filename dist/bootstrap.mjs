@@ -7,8 +7,7 @@ import {openDraftStore,memoryDraftStore} from './draft-store.mjs';
 import {createSyncController} from './sync-controller.mjs';
 import {installSyncUI} from './sync-ui.mjs';
 import {installPlanPrompt} from './plan-prompt.mjs';
-import {cardPayload,maskCardInput,planPayload} from './card-ui.mjs';
-import {hideTrialGuide} from './trial-guide.mjs';
+import {cardPayload,maskCardInput,planPayload,consentPrice} from './card-ui.mjs';
 try{
  const platform=await startPlatform();
  if(platform){
@@ -27,6 +26,7 @@ try{
   installPlanPrompt(platform);
   // Cartão: máscaras ao digitar, teste grátis, troca de cartão e assinatura com renovação automática.
   document.addEventListener('input',event=>{if(event.target.closest?.('#card-form'))maskCardInput(event.target);});
+  document.addEventListener('change',event=>{const form=event.target.name==='plan'&&event.target.closest?.('#card-form,#plan-form');if(form)consentPrice(form,platform.plans||[]);});
   const reloadWith=message=>{try{sessionStorage.setItem('mentra-account-notice',JSON.stringify({message,at:Date.now()}));}catch{}location.reload();};
   document.addEventListener('submit',async event=>{
    const form=event.target;
@@ -37,7 +37,7 @@ try{
     target.textContent='';button.disabled=true;const label=button.textContent;button.textContent='Verificando o cartão…';
     try{
      const result=await send(mode==='trial'?'card/trial':'card',cardPayload(form));
-     reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram. Nada foi cobrado: a verificação de R$ 1,00 já foi estornada.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão salvo. A renovação automática está ativa.');
+     reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão salvo. A renovação automática está ativa.');
     }catch(error){target.textContent=error.message;button.disabled=false;button.textContent=label;}
     return;
    }
@@ -59,10 +59,6 @@ try{
    catch(error){const target=document.querySelector('#account-error');if(target)target.textContent=error.message;}
   },true);
   document.addEventListener('click',async event=>{
-   const seen=event.target.closest?.('[data-notice-seen]');
-   if(seen){seen.disabled=true;try{await send('card/notice',{});if(platform.billing)platform.billing.notice=null;seen.closest('.billing-notice')?.remove();}catch{seen.disabled=false;}return;}
-   const guide=event.target.closest?.('[data-trial-guide="hide"]');
-   if(guide){hideTrialGuide(platform);guide.closest('.trial-guide')?.remove();return;}
    const cardAction=event.target.closest?.('[data-card-action]');
    if(cardAction){
     const action=cardAction.dataset.cardAction,target=document.querySelector('#billing-error');
@@ -85,7 +81,7 @@ try{
     if(globalThis.mentraNative)return;
     // Marca o período no primeiro formulário que tem essa escolha e leva a pessoa até ele.
     const option=[...document.querySelectorAll('#plan-form input[name="plan"],#card-form input[name="plan"]')].find(x=>x.value===choose.dataset.choosePlan),form=option?.form;
-    if(!form)return;option.checked=true;for(let box=form.closest('details');box;box=box.parentElement?.closest('details'))box.open=true;
+    if(!form)return;option.checked=true;consentPrice(form,platform.plans||[]);for(let box=form.closest('details');box;box=box.parentElement?.closest('details'))box.open=true;
     form.scrollIntoView({behavior:'smooth',block:'start'});option.focus({preventScroll:true});return;
    }
    const button=event.target.closest('[data-platform-plan]');if(!button)return;button.disabled=true;

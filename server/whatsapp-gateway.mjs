@@ -13,7 +13,7 @@ import {dateInZone,validTimeZone} from '../dist/time.mjs';
 import {readUpload} from '../dist/uploads.mjs';
 import {cloudSummary} from './whatsapp-cloud.mjs';
 import {accountEntitlement,consume,exhausted,limitMessage,NO_WHATSAPP} from './usage.mjs';
-import {trialEndingText} from './card.mjs';
+import {trialWhatsappMessage} from './trial.mjs';
 import {readMedia,mediaKind,fromBase64,READ_LIMIT} from './vision.mjs';
 
 export const gatewayConfigured=env=>/^[a-f0-9]{64}$/.test(env.WHATSAPP_GATEWAY_SECRET||'');
@@ -94,6 +94,15 @@ async function converse(env,user,messageId,text,plans,{attachment,attachmentKey,
  return reply.text;
 }
 
+// No teste grátis, a mensagem do dia acompanha a primeira resposta. Só sai se ficou gravada na conversa: assim não repete no app.
+async function withTrialMessage(env,user){
+ try{
+  const current=await readState(env.DB,user.id),message=await trialWhatsappMessage(env,user,current.data);
+  if(!message||!Array.isArray(current.data?.messages))return null;
+  current.data.messages.push(message);return await writeState(env.DB,user.id,current.data,current.revision)?message.text:null;
+ }catch{console.error('trial_message_deferred');return null;}
+}
+
 // Resultado já gravado para esta mensagem: uma nova tentativa não baixa o arquivo nem chama a IA outra vez.
 async function savedAnswer(db,user,m,text){
  const requestId='wa_'+(await digest(m.id)).slice(0,40),row=await db.prepare('SELECT result FROM ai_requests WHERE user_id=? AND request_id=?').bind(user.id,requestId).first();
@@ -170,7 +179,7 @@ export async function handleMessage(env,m,plans,options={}){
  }else if(m.kind!=='text')return m.load?'Por aqui eu entendo texto, áudios, fotos e PDFs. Pode me enviar de uma dessas formas?':'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
  if(!question)return null;
  if(question.length>4000)return 'Sua mensagem ficou longa demais para eu processar de uma vez. Pode dividir em partes menores?';
- try{const answer=whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra})),notice=await trialEndingText(db,user,plans);return notice?answer+'\n\n'+notice:answer;}
+ try{const answer=whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra})),today=await withTrialMessage(env,user);return today?answer+'\n\n'+today:answer;}
  catch(error){if(error.quota)return once('limit',error.message,error.quota);if(transient(error))throw error;if(error.status===409)return null;if(error.status)return error.message;throw error;}
 }
 

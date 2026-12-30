@@ -1,24 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {trialDay,trialMessage,trialGuideMarkup,organized} from '../dist/trial-guide.mjs';
+import {readFileSync} from 'node:fs';
+import {trialDay,trialMessage,trialChatMessage,organized,TRIAL_URL} from '../dist/trial-guide.mjs';
 import {billingNoticeMarkup} from '../dist/plan-offers.mjs';
+import {DAILY_URL,dailyMessage} from '../dist/daily-message.mjs';
+import {reminderPlan} from '../server/reminder-plan.mjs';
 
-const DAY=86400000,now=Date.UTC(2027,0,10,12),billing=day=>({inTrial:true,trialDays:7,trialEndsAt:now+(8-day)*DAY-1000,nextCharge:{}});
-const state={records:[{type:'expense'},{type:'expense'},{type:'income'}],events:[{},{cancelled:true}],documents:[{trashed:true}]};
-test('roteiro dos 7 dias: dia certo, textos aprovados e contagem real',()=>{
- for(let day=1;day<=7;day++)assert.equal(trialDay(billing(day),now),day);
- assert.equal(trialDay({inTrial:false},now),0);assert.equal(organized(state),'2 gastos e 1 compromisso');
+const zone='America/Sao_Paulo',trial={inTrial:true,trialDays:7,trialEndsAt:Date.parse('2027-01-17T17:00:00Z'),name:'Ana Souza',renews:true,future:true};
+const state={records:[{type:'expense'},{type:'expense'},{type:'income'}],events:[{},{cancelled:true}],documents:[{trashed:true}],messages:[]};
+test('mensagens dos 7 dias: dia do calendário, textos e contagem real, sem falar de pagamento',()=>{
+ for(let n=1;n<=7;n++)assert.equal(trialDay(trial,`2027-01-${9+n}`,zone),n);
+ assert.equal(trialDay(trial,'2027-01-09',zone),0);assert.equal(trialDay(trial,'2027-01-17',zone),0);assert.equal(trialDay({inTrial:false},'2027-01-12',zone),0);
+ assert.equal(organized(state),'2 gastos e 1 compromisso');
  assert.match(trialMessage(1,{name:'Ana Souza'}),/^Oi, Ana! Eu sou a Mentra.*“gastei 30 no almoço”/);
- assert.match(trialMessage(4,{state}),/já organizamos: 2 gastos e 1 compromisso\./);
- assert.match(trialMessage(4,{name:'Ana'}),/^Oi, Ana/,'sem nada registrado, não inventa resumo');
- assert.equal(trialMessage(5),'');assert.equal(trialMessage(6),'');assert.match(trialMessage(6,{future:true}),/sonho/);
- assert.match(trialGuideMarkup({user:{id:'u'},billing:billing(6),future:{enabled:true}},{},now),/#\/futuro/);assert.equal(trialGuideMarkup({user:{id:'u'},billing:{...billing(6),notice:{kind:'trial'}},future:{enabled:true}},{},now),'','uma coisa de cada vez');
- assert.doesNotMatch(trialMessage(7,{state,renews:false}),/Amanhã/);
- const html=trialGuideMarkup({user:{id:'u',name:'<b>Ana'},billing:billing(1)},{},now);assert.match(html,/DIA 1 DE 7/);assert.doesNotMatch(html,/<b>/);
- assert.equal(trialGuideMarkup({user:{},billing:{}},{},now),'');
+ assert.match(trialMessage(4,{state}),/já organizamos: 2 gastos e 1 compromisso\./);assert.match(trialMessage(4,{name:'Ana'}),/^Oi, Ana/,'sem nada registrado, não inventa resumo');
+ assert.match(trialMessage(5,{name:'Ana Souza'}),/^Ana, estou adorando organizar a vida com você!/);
+ assert.equal(trialMessage(6),'');assert.match(trialMessage(6,{future:true}),/sonho/);assert.doesNotMatch(trialMessage(7,{state,renews:false}),/Amanhã/);
+ for(let n=1;n<=7;n++){const text=trialMessage(n,{name:'Ana',state,future:true});assert.ok(text.length<=200,'cabe inteira no aviso');assert.doesNotMatch(text,/R\$|cobran|plano|pag|cancel|teste grátis/i);}
 });
-test('aviso único antes da cobrança: acolhedor, com data, valor, total e como cancelar',()=>{
- const base={notice:{kind:'trial',at:now},card:{last4:'1111'},nextCharge:{name:'Anual',cents:58800,days:365,installments:12,at:now}};
- const html=billingNoticeMarkup(base,{name:'Ana'});assert.match(html,/Ana, estou adorando organizar a vida com você!/);assert.match(html,/A partir de domingo, 10 de janeiro, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\./);assert.match(html,/data-notice-seen/);
- assert.match(billingNoticeMarkup({...base,nextCharge:null}),/Nada será cobrado/);assert.match(billingNoticeMarkup({notice:{kind:'legacy',at:now}}),/só cobramos se você escolher/);assert.equal(billingNoticeMarkup({}),'');
+test('no teste, a mensagem da Mentra ocupa o lugar da frase das 8h: uma por dia, e depois volta a frase',()=>{
+ const now=Date.parse('2027-01-10T18:00:00Z'),plan=reminderPlan(state,{timeZone:zone},now,trial),plain=reminderPlan(state,{timeZone:zone},now);
+ assert.deepEqual(plan.map(p=>p.key),plain.map(p=>p.key),'mesma chave: nunca saem duas');
+ assert.equal(plan[0].body,trialMessage(2));assert.ok(plan.slice(0,6).every(p=>p.url===TRIAL_URL));assert.match(plan[3].body,/^Ana, estou adorando/);
+ assert.equal(plan[6].url,DAILY_URL);assert.equal(plan[6].body,dailyMessage('2027-01-17'));
+ assert.equal(reminderPlan(state,{timeZone:zone,daily:false},now,trial).length,0);
+});
+test('na conversa, a mensagem do dia entra uma vez só',()=>{
+ const at={date:'2027-01-14',zone,name:'Ana',state},m=trialChatMessage(trial,at);assert.equal(m.day,5);
+ assert.equal(trialChatMessage(trial,{...at,state:{...state,messages:[m]}}),null);assert.equal(trialChatMessage({...trial,inTrial:false},at),null);
+ assert.doesNotMatch(readFileSync(new URL('../dist/app.js',import.meta.url),'utf8'),/trialGuideMarkup/,'nada fixo em Hoje');
+});
+test('avisos na página: só renovação anual e mudança dos planos antigos',()=>{
+ const base={card:{last4:'1111'},nextCharge:{name:'Anual',cents:58800,days:365,installments:12,at:0}};
+ assert.match(billingNoticeMarkup({...base,notice:{kind:'annual',at:Date.now()}}),/cancele antes dessa data/);assert.match(billingNoticeMarkup({notice:{kind:'legacy',at:0}}),/só cobramos se você escolher/);assert.equal(billingNoticeMarkup({}),'');
 });

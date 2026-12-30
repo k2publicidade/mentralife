@@ -44,12 +44,15 @@
 @media (max-width:600px){.card-field-cpf,.card-field-phone{grid-column:1/-1}}
 /* App das lojas: só o plano da pessoa */
 .workspace .portal-plans.portal-plans-1{grid-template-columns:minmax(0,560px)}
-/* Aviso de cobrança e sugestão do dia no teste grátis, em Hoje */
-.billing-notice,.trial-guide{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin:0}
+/* Aviso antes de renovar o anual, em Hoje */
+.billing-notice{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin:0}
 .workspace .page-heading+.billing-notice{margin-bottom:20px}
-.billing-notice>div:first-child,.trial-guide>div:first-child{flex:1 1 320px;min-width:0}
-.billing-notice h2,.trial-guide h2{margin:0 0 6px!important;font-size:22px!important;line-height:1.35}
+.billing-notice>div:first-child{flex:1 1 320px;min-width:0}
+.billing-notice h2{margin:0 0 6px!important;font-size:22px!important;line-height:1.35}
 .billing-notice p{margin:0;line-height:1.55}
-.billing-notice-actions,.trial-guide-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
-#app :is(.trial-guide-actions,.billing-notice-actions) a.primary{color:#fffefa}
+.billing-notice-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+#app .billing-notice-actions a.primary{color:#fffefa}
 #card-form,#plan-form{scroll-margin-top:96px}
+/* Autorização discreta, mas legível: letra pequena com contraste, junto do botão. */
+.card-form .legal-accept{font-size:12px;line-height:1.45;gap:8px;color:var(--muted);align-items:flex-start}
+.card-form .legal-accept input[type="checkbox"]{width:16px;height:16px;min-width:16px;flex-basis:16px;margin-top:1px}

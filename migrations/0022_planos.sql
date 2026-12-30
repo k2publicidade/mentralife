@@ -7,8 +7,6 @@
 ALTER TABLE subscriptions ADD COLUMN offer TEXT;
 -- Troca de plano agendada: vale a partir da próxima cobrança.
 ALTER TABLE subscriptions ADD COLUMN renewal_offer TEXT;
--- Aviso do fim do teste já visto no app ou enviado junto de uma resposta do WhatsApp.
-ALTER TABLE subscriptions ADD COLUMN trial_notice_at INTEGER;
 
 ALTER TABLE six7pay_orders ADD COLUMN offer TEXT;
 

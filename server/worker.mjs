@@ -16,7 +16,7 @@ import {loadPlans,sellable,signupOffer,validateCatalog} from './catalog.mjs';
 import {accountEntitlement,usageInfo} from './usage.mjs';
 import {six7payAdminList,six7payCheckout,six7payConfigured,six7payOrder,six7payReady,six7payReconcile,six7payRefund,six7payWithdraw,six7payWithdrawalInfo} from './six7pay.mjs';
 import {LEGAL} from '../dist/legal.mjs';
-import {cardConfigured,billingInfo,cardPlan,cardRemove,cardRenewal,cardRenewals,cardTrial,cardUpdate,trialNoticeSeen} from './card.mjs';
+import {cardConfigured,billingInfo,cardPlan,cardRemove,cardRenewal,cardRenewals,cardTrial,cardUpdate} from './card.mjs';
 import {deleteAccount,eraseAccountData,recordConsent} from './account.mjs';
 const enc=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
@@ -119,7 +119,6 @@ export async function handle(req,env,ctx){
   await requireTerms(b);
   return json(await cardPlan(env,user,b,PLANS));
  }
- if(path==='/api/card/notice'&&req.method==='POST')return json(await trialNoticeSeen(db,user));
  if(path==='/api/card'&&req.method==='DELETE')return json(await cardRemove(env,user));
  if(path==='/api/card/renewal'&&req.method==='POST'){const b=await body(req);return json(await cardRenewal(env,user,b.autoRenew));}
  if(path==='/api/six7pay/checkout'&&req.method==='POST'){

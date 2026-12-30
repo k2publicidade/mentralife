@@ -38,17 +38,12 @@ export function usageText(usage={}){
  return kind==='trial'?`No seu teste grátis: ${parts.join(' e ')}.`:`Neste mês: ${parts.join(' e ')}. A contagem recomeça no dia 1º.`;
 }
 
-/** Aviso antes de uma cobrança (5º dia do teste, 30 dias antes do anual) ou da mudança dos planos antigos. */
-export function billingNoticeMarkup(billing,{name=''}={}){
+/** Aviso 30 dias antes de renovar o anual ou da mudança dos planos antigos. */
+export function billingNoticeMarkup(billing){
  const n=billing?.notice;if(!n)return '';
- const first=String(name).trim().split(/\s+/)[0],next=billing.nextCharge,link=globalThis.mentraNative?'#/perfil':'#/planos';
+ const next=billing.nextCharge,link=globalThis.mentraNative?'#/perfil':'#/planos';
  let title,text,action='Ver meu plano';
- if(n.kind==='trial'){
-  const when=new Date(n.at).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
-  title=next?`${first?first+', estou':'Estou'} adorando organizar a vida com você!`:`${first?first+', seu':'Seu'} teste grátis vai até ${when}`;
-  text=next?`A partir de ${when}, a gente continua junto no plano ${next.name}, ${priceText({...next,priceCents:next.cents})}.`:'Nada será cobrado, e seus dados continuam guardados.';
-  if(next)action='Ver meu plano';
- }else if(n.kind==='annual'){
+ if(n.kind==='annual'){
   title=`Seu plano anual renova em ${dateBR(n.at)}`;
   text=`Vamos cobrar ${priceText({...next,priceCents:next.cents})} no cartão${billing.card?` final ${billing.card.last4}`:''} por mais um ano. Se não quiser renovar, cancele antes dessa data, sem multa.`;action='Ver ou cancelar';
  }else{
@@ -56,5 +51,5 @@ export function billingNoticeMarkup(billing,{name=''}={}){
   text=`Para você, nada muda até ${dateBR(n.at)}: valem o preço e os limites que você contratou. Depois dessa data, só cobramos se você escolher um período do plano novo.`;
   if(globalThis.mentraNative)text=`Para você, nada muda até ${dateBR(n.at)}: valem as condições que você contratou.`;else action='Conhecer os planos';
  }
- return `<section class="card billing-notice" role="status"><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="billing-notice-actions">${n.kind==='trial'?'<button type="button" class="primary" data-notice-seen>Continuar com a Mentra</button>':''}<a class="outline" href="${link}">${action}</a></div></section>`;
+ return `<section class="card billing-notice" role="status"><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="billing-notice-actions"><a class="outline" href="${link}">${action}</a></div></section>`;
 }

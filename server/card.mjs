@@ -6,10 +6,9 @@
 //   (six7pay_orders, method='card'), que já cobre estorno, arrependimento, retenção e o /admin.
 // - Quem assinou antes dos planos atuais (offer vazio) não é cobrado sem escolher um plano novo.
 import {problem,randomCode} from './integration-utils.mjs';
-import {loadPlans,neverPaid,planOf,sellable} from './catalog.mjs';
+import {loadPlans,neverPaid,sellable} from './catalog.mjs';
 import {six7payInternals as S,six7payReady} from './six7pay.mjs';
 import {LEGAL} from '../dist/legal.mjs';
-import {priceText} from '../dist/plan-offers.mjs';
 
 const minute=60000,hour=60*minute,day=24*hour;
 export const CARD={verifyCents:LEGAL.cardVerifyCents,trialDays:LEGAL.trialDays,retryDays:LEGAL.renewalRetryDays,leadMs:2*hour,attemptsPerHour:5};
@@ -147,7 +146,7 @@ export async function cardTrial(env,user,body,plans){
  const now=Date.now(),end=now+CARD.trialDays*day;
  const [,started]=await db.batch([
   await saveCard(env,user,parsed,token,now),
-  db.prepare(`UPDATE subscriptions SET plan=?,offer=?,renewal_offer=NULL,status='active',current_period_end=?,trial_ends_at=?,trial_notice_at=NULL,auto_renew=1,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL
+  db.prepare(`UPDATE subscriptions SET plan=?,offer=?,renewal_offer=NULL,status='active',current_period_end=?,trial_ends_at=?,auto_renew=1,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL
    WHERE user_id=? AND trial_ends_at IS NULL RETURNING current_period_end`).bind(plan.plan,plan.id,end,end,user.id),
   db.prepare('INSERT OR IGNORE INTO trial_claims(key,created_at) VALUES(?,?),(?,?)').bind(keys[0],now,keys[1],now),
   db.prepare("INSERT INTO audit_log(id,user_id,action,created_at) VALUES(?,?,'card_trial_started',?)").bind(crypto.randomUUID(),user.id,now)
@@ -243,7 +242,7 @@ function billingNotice(sub,next,now){
  if(sub?.status!=='active'||!sub.current_period_end||sub.current_period_end<=now)return null;
  if(!sub.offer&&!sub.renewal_offer)return {kind:'legacy',at:sub.current_period_end};
  const left=sub.current_period_end-now;
- if(inTrial(sub,now))return !sub.trial_notice_at&&left<=LEGAL.trialNoticeDays*day?{kind:'trial',at:sub.current_period_end,renews:Boolean(next)}:null;
+ if(inTrial(sub,now))return null; // valor e data ficam em Planos; as mensagens do teste estão em server/trial.mjs
  if(next?.days>=365&&left<=LEGAL.annualNoticeDays*day)return {kind:'annual',at:next.at,renews:true};
  return null;
 }
@@ -263,26 +262,6 @@ export async function billingInfo(env,user,plans,now=Date.now()){
   nextCharge:charge,notice:billingNotice(sub,charge,now),
   renewalError:sub?.renewal_error??null,renewalAttempts:sub?.renewal_attempts??0
  };
-}
-
-/**
- * Aviso do 5º dia: um só, no app (Hoje) ou junto de uma resposta do WhatsApp, o que vier primeiro.
- * A data e o valor da cobrança continuam sempre visíveis em Planos e em Meu espaço.
- * Não inicia conversa: uma mensagem enviada primeiro pela Mentra exige modelo aprovado pela Meta.
- */
-export async function trialEndingText(db,user,plans,now=Date.now()){
- const sub=await db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first();
- if(!inTrial(sub,now)||!sub.auto_renew||sub.trial_notice_at||sub.current_period_end-now>LEGAL.trialNoticeDays*day)return null;
- const plan=planOf(plans,sub);if(!plan?.priceCents)return null;
- const mine=await db.prepare('UPDATE subscriptions SET trial_notice_at=? WHERE user_id=? AND trial_notice_at IS NULL RETURNING user_id').bind(now,user.id).first();
- if(!mine)return null;
- const first=String(user.name).split(/\s+/)[0],date=new Date(sub.current_period_end).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'});
- return `${first}, estou adorando organizar a vida com você! 💚 A partir de ${date}, a gente continua junto no plano ${plan.name}, ${priceText(plan)}.`;
-}
-/** A pessoa viu o aviso no app: não aparece de novo, nem no WhatsApp. */
-export async function trialNoticeSeen(db,user,now=Date.now()){
- await db.prepare('UPDATE subscriptions SET trial_notice_at=COALESCE(trial_notice_at,?) WHERE user_id=? AND trial_ends_at IS NOT NULL').bind(now,user.id).run();
- return {ok:true};
 }
 
 // ---------------------------------------------------------------- renovação automática (cron)
