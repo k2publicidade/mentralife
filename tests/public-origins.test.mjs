@@ -11,7 +11,7 @@ const KEY='ssp_test_'+'0'.repeat(40);
 
 function setup(t,extra={}){
  const DB=integrationDB();t.after(()=>DB.sql.close());
- const env={DB,PUBLIC_ORIGIN:vercel,PUBLIC_ORIGIN_ALIASES:`${custom}, https://www.site.example.com.br`,VERCEL_ORIGIN_SECRET:secret,SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_ESTABLISHMENT:'440627',...extra};
+ const env={DB,PUBLIC_ORIGIN:vercel,PUBLIC_ORIGIN_ALIASES:`${custom}, https://www.site.example.com.br`,VERCEL_ORIGIN_SECRET:secret,SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_PIX:'on',SIX7PAY_ESTABLISHMENT:'440627',...extra};
  const call=async(path,data,{origin=custom,cookie}={})=>{
   const r=await worker.fetch(new Request(backend+'/api/'+path,{method:data?'POST':'GET',headers:{Origin:origin,'x-mentra-origin-secret':secret,'x-vercel-forwarded-for':'203.0.113.9',...(cookie?{Cookie:cookie}:{})},body:data?JSON.stringify(data):undefined}),env);
   return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};

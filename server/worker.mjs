@@ -123,6 +123,8 @@ export async function handle(req,env,ctx){
  if(path==='/api/card'&&req.method==='DELETE')return json(await cardRemove(env,user));
  if(path==='/api/card/renewal'&&req.method==='POST'){const b=await body(req);return json(await cardRenewal(env,user,b.autoRenew));}
  if(path==='/api/six7pay/checkout'&&req.method==='POST'){
+  // Decisão de 30/12/2026: pagamento só no cartão. SIX7PAY_PIX=on volta a aceitar PIX.
+  if(env.SIX7PAY_PIX!=='on')fail('O pagamento agora é só no cartão de crédito. Atualize a página de Planos.',410);
   await rate(db,`six7pay:${user.id}`,10);
   const b=await body(req);
   // Decreto 7.962/2013, art. 4º: o aceite dos Termos vigentes é registrado antes de gerar a cobrança.

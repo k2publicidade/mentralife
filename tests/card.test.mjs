@@ -220,6 +220,7 @@ test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, avi
  Object.assign(env,{DEEPSEEK_API_KEY:'x'});
  t.mock.method(globalThis,'fetch',async(url,options)=>String(url).includes('deepseek')?Response.json({choices:[{finish_reason:'stop',message:{content:'ok'}}]}):pay(url,options));
  const chat=()=>call('chat',{messages:[{role:'user',content:'Oi'}]},user.cookie);
+ assert.equal((await call('six7pay/checkout',{plan:'mentra_mensal',acceptTerms:true},user.cookie)).status,410,'PIX desligado');
  assert.equal((await chat()).status,403,'sem cartão, sem teste');
  assert.equal((await call('card/trial',form({plan:'mentra_trimestral'}),user.cookie)).status,200);
  assert.equal((await chat()).body.usage.app,1);

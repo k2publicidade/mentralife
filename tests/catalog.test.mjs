@@ -41,14 +41,15 @@ test('limites em vigor: teste grátis, plano contratado e plano anterior',async(
  assert.deepEqual([old.kind,old.pooled],['legacy',2000]);
  assert.equal(entitlement({plan:'x'},plans,now),null);
 });
-test('tela Planos: parcela com o total, desconto, uso por canal e PIX à vista',()=>{
+test('tela Planos: parcela com o total, desconto, uso por canal e pagamento só no cartão',t=>{
+ globalThis.mentraPlatform={user:{name:'Ana'},billing:{cardEnabled:true,trialEligible:true,trialDays:7}};t.after(()=>{delete globalThis.mentraPlatform;});
  const plans=DEFAULT_OFFERS,usage={kind:'plan',app:12,whatsapp:3,limits:{app:1700,whatsapp:300}};
  const html=plansMarkup({plan:'mentra_mensal',status:'active',current_period_end:Date.now()+DAY},plans.map(p=>({...p,name:p.name+'<img src=x onerror=bad>'})),usage,true);
  assert.match(html,/12 de 1\.700 respostas da IA no app e 3 de 300 no WhatsApp/);assert.match(html,/De <s>R\$\s1\.188<\/s><\/span> <span class="plan-price-now">por <strong>12x de R\$\s49<\/strong><\/span> <small>R\$\s588 por ano, com R\$\s600 de desconto/);
  assert.match(html,/R\$\s99<\/strong> <small>por mês/);assert.doesNotMatch(html,/<img src=x|undefined|NaN/);
  assert.ok(html.indexOf('3x de')<html.indexOf('12x de'),'do mais curto ao mais longo, como no site');assert.match(html,/Mensagens sem limite, no app e no WhatsApp/);
  assert.doesNotMatch(plansMarkup({plan:'mentra_mensal',status:'active'},plans,{kind:'plan',app:12,whatsapp:3,limits:{app:null,whatsapp:null}},true),/null|undefined|Neste mês/);
- assert.match(html,/data-platform-plan="mentra_trimestral" >Renovar com PIX · R\$\s195,00/);
- assert.match(plansMarkup({plan:'plus',status:'expired'},plans,{},true),/data-platform-plan="mentra_anual" >Pagar com PIX · R\$\s588,00/);
+ assert.match(html,/data-choose-plan="mentra_trimestral">Escolher o plano Trimestral/);assert.doesNotMatch(html,/\bPIX\b|data-platform-plan/);
+ assert.match(html,/id="card-form"/);assert.ok(html.indexOf('data-choose-plan')<html.indexOf('id="card-form"'),'primeiro o período, depois o cartão');
  assert.equal(saleOffers([{...plans[0],onSale:false},plans[1]]).length,1,'o que está fora da venda não aparece');
 });

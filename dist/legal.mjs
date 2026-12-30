@@ -21,7 +21,7 @@ export const LEGAL = {
  // existir, o build de publicação para. Ao aprovar: acerte termsVersion e termsEffectiveDate, retire termsDraft
  // e rode node scripts/legal-pages.mjs. A versão nova pede um novo aceite de quem já tem conta.
  termsDraft: true,
- termsVersion: '2026-12-30.2',
+ termsVersion: '2026-12-30.3',
  termsEffectiveDate: '[data a definir]',
  privacyVersion: '2026-11-26.3',
  effectiveDate: '26/11/2026',
@@ -76,7 +76,7 @@ export function legalLinksMarkup(){return `<nav class="legal-links" aria-label="
 
 /** Resumo exibido antes do pagamento (Decreto nº 7.962/2013, art. 4º, I). */
 export function checkoutSummaryMarkup(){
- return `<div class="legal-summary"><p><strong>Antes de pagar:</strong> no <strong>PIX</strong>, o pagamento é único, libera os dias do período escolhido e <strong>não renova sozinho</strong>. No <strong>cartão</strong>, a assinatura <strong>renova automaticamente</strong> a cada período, no valor escolhido, até você cancelar em Planos ou em Meu espaço; o teste grátis de ${LEGAL.trialDays} dias só cobra depois do último dia. Você pode desistir em até ${LEGAL.withdrawalDays} dias após cada cobrança e receber o valor de volta, em Meu espaço → Desistir da compra.</p></div>`;
+ return `<div class="legal-summary"><p><strong>Antes de pagar:</strong> o pagamento é no <strong>cartão de crédito</strong>. A assinatura <strong>renova automaticamente</strong> a cada período, no valor escolhido, até você cancelar em Planos ou em Meu espaço; o teste grátis de ${LEGAL.trialDays} dias só cobra depois do último dia. Você pode desistir em até ${LEGAL.withdrawalDays} dias após cada cobrança e receber o valor de volta, em Meu espaço → Desistir da compra.</p></div>`;
 }
 
 const p=text=>`<p>${text}</p>`;
@@ -123,7 +123,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
  {id:'planos',title:'4. Planos, uso e cobrança',body:[
   p('A Mentra Life tem um plano só, com todas as funções. Você escolhe o período.'),
   sale.length?table(['',...sale.map(pl=>esc(pl.name))],planRows):'',
-  p('Estes são os preços na data desta versão. O preço que vale para você é o exibido na tela de planos antes de você autorizar a cobrança. No cartão, o total do trimestral e do anual é lançado de uma vez e dividido nas parcelas da fatura. No PIX, o total é pago à vista.'),
+  p('Estes são os preços na data desta versão. O preço que vale para você é o exibido na tela de planos antes de você autorizar a cobrança. O pagamento é só no cartão de crédito. O total do trimestral e do anual é lançado de uma vez e dividido nas parcelas da fatura.'),
   p('<strong>Uso da Mentra</strong>'),
   ul([
    '<strong>Mensagens sem limite:</strong> você conversa com a Mentra quantas vezes quiser, no aplicativo e no WhatsApp, também durante o teste grátis. Nada é cobrado a mais por isso.',
@@ -142,7 +142,6 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   ul([
    '<strong>Cartão de crédito:</strong> renova automaticamente a cada 30, 90 ou 365 dias, no valor e nas parcelas do período escolhido, até você cancelar. A data e o valor da próxima cobrança aparecem em Planos.',
    `<strong>Renovação do plano anual:</strong> avisamos com pelo menos ${LEGAL.annualNoticeDays} dias de antecedência a data, o valor e como cancelar.`,
-   '<strong>PIX:</strong> pagamento único, sem teste grátis. Libera os dias do período e não renova sozinho. Pagando antes do fim, os dias do mesmo plano se somam ao seu acesso.',
    `<strong>Verificação do cartão:</strong> cobramos ${brlText(LEGAL.cardVerifyCents)} e estornamos na mesma hora. O estorno pode levar alguns dias para aparecer na fatura, conforme o banco.`,
    `<strong>Cartão recusado:</strong> tentamos de novo após ${LEGAL.renewalRetryDays.join(', ').replace(/, (\d+)$/,' e $1')} dias e avisamos no aplicativo. Sem pagamento, as funções do plano ficam suspensas até você regularizar. Seus dados continuam guardados.`,
    '<strong>Dados do cartão:</strong> o número e o código de segurança seguem com criptografia para a Six7Pay e não são guardados pela Mentra. Guardamos só o código de cobrança da Six7Pay, a bandeira, os 4 últimos números, a validade e os dados do titular exigidos para a cobrança (nome, CPF, telefone e endereço).'
@@ -152,8 +151,8 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   p('<strong>Onde contratar.</strong> A contratação é feita somente pelo site, em Planos, com pagamento processado pela Six7Pay. Os aplicativos da App Store e do Google Play não vendem assinaturas. A situação do seu acesso, a próxima cobrança e a data de término aparecem em Planos e em Meu espaço.')
  ]},
  {id:'cancelamento',title:'5. Cancelamento e arrependimento',body:[
-  p('<strong>Cancelar a renovação.</strong> Use Planos ou Meu espaço → <strong>Cancelar renovação automática</strong>, a qualquer momento e sem multa. O cancelamento vale na hora: nada mais é cobrado, e o acesso continua até o fim do período pago ou do teste grátis. No PIX não há renovação automática.'),
-  p(`<strong>Direito de arrependimento (art. 49 do Código de Defesa do Consumidor).</strong> Você pode desistir em até ${LEGAL.withdrawalDays} dias corridos depois da confirmação de cada pagamento, inclusive da primeira cobrança após o teste grátis e das renovações, sem justificar. Use Meu espaço → <strong>Desistir da compra</strong> ou escreva para ${support}. Você recebe um protocolo na hora, e pedimos o estorno integral à Six7Pay, para a conta de onde saiu o PIX ou para o mesmo cartão. Se ela não confirmar na hora, nossa equipe conclui em até ${LEGAL.refundBusinessDays} dias úteis. Os dias liberados por esse pagamento são retirados do seu acesso.`),
+  p('<strong>Cancelar a renovação.</strong> Use Planos ou Meu espaço → <strong>Cancelar renovação automática</strong>, a qualquer momento e sem multa. O cancelamento vale na hora: nada mais é cobrado, e o acesso continua até o fim do período pago ou do teste grátis.'),
+  p(`<strong>Direito de arrependimento (art. 49 do Código de Defesa do Consumidor).</strong> Você pode desistir em até ${LEGAL.withdrawalDays} dias corridos depois da confirmação de cada pagamento, inclusive da primeira cobrança após o teste grátis e das renovações, sem justificar. Use Meu espaço → <strong>Desistir da compra</strong> ou escreva para ${support}. Você recebe um protocolo na hora, e pedimos o estorno integral à Six7Pay, para o mesmo cartão. Se ela não confirmar na hora, nossa equipe conclui em até ${LEGAL.refundBusinessDays} dias úteis. Os dias liberados por esse pagamento são retirados do seu acesso.`),
   p('<strong>Depois desse prazo.</strong> O período pago continua disponível até o fim, sem devolução proporcional pelos dias não usados. Isso não se aplica a cobranças indevidas nem a falhas do serviço, tratadas no item 7.'),
   p('Excluir a conta não substitui o pedido de arrependimento. Se quiser o dinheiro de volta e estiver no prazo, peça antes de excluir.')
  ]},
@@ -179,7 +178,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
  ]},
  {id:'alteracoes',title:'8. Alteração dos termos e dos planos',body:[
   p(`Mudanças relevantes nestes Termos, no Aviso de Privacidade, nos preços, nos limites ou nas condições dos planos são avisadas no app e pelo e-mail da conta com pelo menos ${LEGAL.changeNoticeDays} dias de antecedência. O aviso informa a data em que a mudança passa a valer. Correções de texto e mudanças exigidas por lei ou por motivo de segurança podem valer antes, sempre com aviso.`),
-  p('Uma mudança de preço ou de condições nunca altera um período que já foi pago. No PIX, o novo preço só se aplica se você decidir fazer um novo pagamento depois da data informada. No cartão, a renovação só passa a usar o novo preço depois do aviso; se não concordar, cancele a renovação antes da data informada, sem custo. Se não concordar com os novos Termos, você pode exportar seus dados e excluir a conta a qualquer momento. Quando necessário, pediremos um novo aceite no app.')
+  p('Uma mudança de preço ou de condições nunca altera um período que já foi pago. A renovação só passa a usar o novo preço depois do aviso; se não concordar, cancele a renovação antes da data informada, sem custo. Se não concordar com os novos Termos, você pode exportar seus dados e excluir a conta a qualquer momento. Quando necessário, pediremos um novo aceite no app.')
  ]},
  {id:'geral',title:'9. Disponibilidade, responsabilidade e lei aplicável',body:[
   p('Trabalhamos para manter o serviço disponível e seguro. Mesmo assim, ele pode ficar indisponível por manutenção, falhas de fornecedores ou da sua conexão. Mantenha cópias dos documentos importantes. A Mentra é uma ferramenta de organização e não presta serviço médico, financeiro ou jurídico.'),
@@ -203,7 +202,7 @@ export function privacySections({company=COMPANY}={}){
    ['Conteúdo que você insere: anotações, tarefas, agenda, finanças, documentos e fotos, conversas e memória da IA (opcional)','Guardar, sincronizar e exibir para você','Execução de contrato (art. 7º, V)'],
    ['Dados de saúde e bem-estar que você registrar, como consultas, medicamentos, sono e disposição','Organizar e exibir esses registros apenas para você','Consentimento específico e destacado (art. 11, I), pedido na primeira vez que você usa a área de saúde'],
    ['Perguntas, áudios e o contexto enviado à Mentra IA','Gerar respostas e executar as ações pedidas','Execução de contrato e consentimento específico para a transferência internacional (art. 33, VIII)'],
-   ['Pagamentos: plano, valor, datas, situação e identificador da transação (PIX ou cartão)','Liberar o acesso, conciliar, estornar e cumprir obrigações fiscais','Execução de contrato e obrigação legal (art. 7º, II e V)'],
+   ['Pagamentos: plano, valor, datas, situação e identificador da transação','Liberar o acesso, conciliar, estornar e cumprir obrigações fiscais','Execução de contrato e obrigação legal (art. 7º, II e V)'],
    ['Cartão de crédito: token da Six7Pay, bandeira, 4 últimos números, validade e dados do titular exigidos pela bandeira (nome, CPF, telefone e endereço). O número completo e o código de segurança não são guardados','Verificar o cartão, cobrar a renovação automática que você autorizou e evitar fraude','Execução de contrato (art. 7º, V)'],
    ['Marcadores do teste grátis: código irreversível (HMAC) do cartão e do CPF, sem dado legível','Impedir que o mesmo cartão ou CPF use o teste grátis mais de uma vez','Legítimo interesse (art. 7º, IX), prevenção a fraude'],
    ['Registros de acesso: endereço IP, data e hora de entrada na conta','Segurança e cumprimento do Marco Civil da Internet','Obrigação legal (art. 7º, II; Marco Civil, art. 15)'],
@@ -219,7 +218,7 @@ export function privacySections({company=COMPANY}={}){
    ['Cloudflare','Servidores da aplicação, banco de dados, transcrição de áudio (Workers AI)','Estados Unidos e rede global'],
    ['Vercel','Hospedagem do site','Estados Unidos e rede global'],
    ['DeepSeek','Geração das respostas da Mentra IA e leitura das fotos e PDFs que você anexa (arquivos de PDF escaneado são apagados da DeepSeek logo após a leitura)','China'],
-   ['Six7Pay (Paytime)','Processamento do PIX, do cartão de crédito (verificação, cobranças e renovação automática) e de estornos','Brasil'],
+   ['Six7Pay (Paytime)','Processamento do cartão de crédito (verificação, cobranças e renovação automática) e de estornos','Brasil'],
    ['Google','Google Agenda (se conectado) e notificações no Android (Firebase Cloud Messaging)','Estados Unidos'],
    ['Apple','Notificações no iOS (APNs)','Estados Unidos'],
    ['WhatsApp (Meta) e servidor de integração da Mentra','Conversa pelo WhatsApp, se você vincular seu número','Estados Unidos e servidor contratado pela Mentra']
@@ -277,7 +276,7 @@ export function deletionSections({company=COMPANY}={}){
    ['Apagar meus dados (Meu espaço)','Todo o conteúdo: anotações, tarefas, agenda, finanças, saúde, documentos, conversas, memória da IA e integrações','Conta, login, plano e histórico de pagamentos'],
    ['Excluir minha conta','A conta e todo o conteúdo, de forma definitiva. Sessões encerradas e integrações desconectadas',`Registros de pagamento, por ${LEGAL.paymentRetentionYears} anos, e de acesso, por ${LEGAL.accessLogMonths} meses, como a lei exige`]
   ]),
-  p(`A exclusão é imediata e não pode ser desfeita. Cópias de segurança criptografadas são substituídas em até ${LEGAL.backupRetentionDays} dias. Dias pagos restantes não são reembolsados, salvo dentro do prazo de arrependimento de ${LEGAL.withdrawalDays} dias: nesse caso, peça antes Meu espaço → Desistir da compra. Se houver um PIX aguardando pagamento, espere ele ser pago ou expirar.`),
+  p(`A exclusão é imediata e não pode ser desfeita. Cópias de segurança criptografadas são substituídas em até ${LEGAL.backupRetentionDays} dias. Dias pagos restantes não são reembolsados, salvo dentro do prazo de arrependimento de ${LEGAL.withdrawalDays} dias: nesse caso, peça antes Meu espaço → Desistir da compra.`),
   p('Os aplicativos não vendem assinaturas pela App Store ou pelo Google Play. Por isso, não há assinatura nas lojas para cancelar.')
  ]}
  ];

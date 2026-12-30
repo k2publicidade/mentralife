@@ -92,7 +92,7 @@ async function reverseVerification(env,row){
 async function verifyCard(env,user,parsed){
  const db=env.DB,now=Date.now(),id=randomCode().slice(0,24),ref='mentra-cv-'+id;
  const bucket=`card:${user.id}:${Math.floor(now/hour)}`,count=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(bucket,now+hour).first();
- if(count.count>CARD.attemptsPerHour)problem('Muitas tentativas com cartão. Aguarde uma hora ou pague com PIX.',429);
+ if(count.count>CARD.attemptsPerHour)problem('Muitas tentativas com cartão. Aguarde uma hora e tente de novo.',429);
  await db.prepare("INSERT INTO card_verifications(id,user_id,amount,status,created_at,updated_at) VALUES(?,?,?,'creating',?,?)").bind(id,user.id,CARD.verifyCents,now,now).run();
  const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:CARD.verifyCents,installments:1,interest:'STORE',reference_id:ref,client:parsed.client,card:{...parsed.card,create_token:true}},ref);
  const mark=(status,extra={})=>db.prepare('UPDATE card_verifications SET status=?,transaction_id=COALESCE(?,transaction_id),detail=?,updated_at=? WHERE id=?').bind(status,extra.tx??null,extra.detail??null,Date.now(),id).run();
@@ -100,18 +100,18 @@ async function verifyCard(env,user,parsed){
   await mark('unknown');
   problem('Não conseguimos confirmar o cartão agora. Aguarde alguns minutos antes de tentar de novo. Se aparecer uma cobrança de R$ 1,00, ela será estornada.',502);
  }
- if(result.status===401||result.status===403){await mark('failed',{detail:'credencial recusada ('+result.status+')'});console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));problem('O pagamento com cartão está indisponível agora. Tente mais tarde ou pague com PIX.',503);}
+ if(result.status===401||result.status===403){await mark('failed',{detail:'credencial recusada ('+result.status+')'});console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));problem('O pagamento com cartão está indisponível agora. Tente mais tarde.',503);}
  if(result.status>=400){const detail=providerMessage(result.data);await mark('failed',{detail});problem('O cartão foi recusado'+(detail?': '+detail:'.')+' Confira os dados ou use outro cartão.',402);}
  const tx=S.transactionId(result.data),status=S.statusOf(result.data),token=tokenOf(result.data);
  if(!S.PAID.includes(status)){
   const detail=authPending(result.data)?'autenticação 3DS pedida pelo banco':providerMessage(result.data)||status||'recusado';
   await mark('failed',{tx,detail});
-  problem(authPending(result.data)?'Seu banco pediu uma autenticação extra que ainda não está disponível aqui. Use outro cartão ou pague com PIX.':'O cartão foi recusado. Confira os dados ou use outro cartão.',402);
+  problem(authPending(result.data)?'Seu banco pediu uma autenticação extra que ainda não está disponível aqui. Use outro cartão.':'O cartão foi recusado. Confira os dados ou use outro cartão.',402);
  }
  await mark('approved',{tx});
  const row={id,transaction_id:tx,amount:CARD.verifyCents};
  if(tx)await reverseVerification(env,row);
- if(!token){await mark(tx?'reversal_pending':'failed',{tx,detail:'sem token'});console.error(JSON.stringify({event:'card_token_missing',id}));problem('Não foi possível vincular este cartão agora. Tente de novo em alguns minutos ou pague com PIX.',502);}
+ if(!token){await mark(tx?'reversal_pending':'failed',{tx,detail:'sem token'});console.error(JSON.stringify({event:'card_token_missing',id}));problem('Não foi possível vincular este cartão agora. Tente de novo em alguns minutos.',502);}
  return {token,transaction:tx};
 }
 
@@ -135,7 +135,7 @@ async function saveCard(env,user,parsed,token,now){
  * O plano escolhido só é cobrado quando o teste termina.
  */
 export async function cardTrial(env,user,body,plans){
- if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Use o PIX.',503);
+ if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Tente mais tarde.',503);
  const plan=sellable(plans,body?.plan);if(!plan)problem('Escolha um plano disponível.');
  if(body?.authorizeRenewal!==true)problem('Para liberar o teste grátis, autorize a cobrança automática no fim dos '+CARD.trialDays+' dias.');
  const db=env.DB;
@@ -161,7 +161,7 @@ export async function cardTrial(env,user,body,plans){
  * Sem acesso ativo (cliente antigo, sem direito ao teste), cobra o plano escolhido na hora.
  */
 export async function cardUpdate(env,user,body,plans=[]){
- if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Use o PIX.',503);
+ if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Tente mais tarde.',503);
  if(body?.authorizeRenewal!==true)problem('Autorize a cobrança automática para vincular o cartão.');
  const db=env.DB,sub=await db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first();
  if(sub?.status==='active'&&sub.current_period_end==null)problem('Seu acesso foi liberado pela administração e não precisa de pagamento.',409);
@@ -193,13 +193,13 @@ async function firstCharge(env,user,plans,now){
  await chargeRenewal(env,row,plans,now);
  const after=await db.prepare('SELECT status,current_period_end,renewal_error FROM subscriptions WHERE user_id=?').bind(user.id).first();
  const paid=after.status==='active'&&after.current_period_end>now;
- if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o ou pague com PIX.',402);
+ if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o para continuar.',402);
  return {charged:paid,pending:!paid};
 }
 
 /** Escolhe ou troca o plano com o cartão já cadastrado: na próxima cobrança ou, sem acesso ativo, agora. */
 export async function cardPlan(env,user,body,plans){
- if(!cardConfigured(env))problem('O pagamento com cartão está indisponível agora. Tente mais tarde ou pague com PIX.',503);
+ if(!cardConfigured(env))problem('O pagamento com cartão está indisponível agora. Tente mais tarde.',503);
  const plan=sellable(plans,body?.plan);if(!plan)problem('Escolha um plano disponível.');
  if(body?.authorizeRenewal!==true)problem('Autorize a cobrança automática do plano escolhido.');
  const db=env.DB,now=Date.now(),sub=await db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first();

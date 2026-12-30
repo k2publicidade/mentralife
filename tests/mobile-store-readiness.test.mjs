@@ -19,12 +19,12 @@ test('app nativo não exibe preço nem inicia checkout externo (App Store 3.1.1 
 });
 
 test('web mantém o fluxo de pagamento',()=>{
- assert.match(plansMarkup(subscription,plans,{},true),/Pagar com PIX · R\$\s99,00/);
+ assert.match(plansMarkup(subscription,plans,{},true),/R\$\s99/);
 });
 
 test('runtime nativo e bootstrap não abrem checkout',()=>{
  assert.doesNotMatch(readFileSync('mobile/native-runtime.mjs','utf8'),/OpenCheckout/);
- assert.match(readFileSync('dist/bootstrap.mjs','utf8'),/if\(globalThis\.mentraNative\)throw Error\('A contratação não está disponível no aplicativo\.'\)/);
+ assert.match(readFileSync('dist/bootstrap.mjs','utf8'),/if\(choose\)\{\s*if\(globalThis\.mentraNative\)return;/);
 });
 
 test('manifestos nativos declaram microfone e build de loja iOS',()=>{

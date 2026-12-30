@@ -73,7 +73,7 @@ export function billingMarkup({billing,plans=[],subscription={},user={}}){
   if(next)lines.push(`${billing.inTrial?'Depois, plano':'Próxima cobrança: plano'} <strong>${esc(next.name)}</strong>, <strong>${priceText({...next,priceCents:next.cents})}</strong>, em ${dateBR(next.at)}. Renova a cada ${period(next.days)}, até você cancelar.`);
   else if(active&&billing.legacy)lines.push(`Seu plano atual vale até <strong>${dateBR(end)}</strong>. Depois disso, nada é cobrado sem você escolher um plano novo.`);
   else if(active&&!billing.autoRenew)lines.push(`Renovação automática desligada: seu acesso termina em <strong>${dateBR(end)}</strong> e nada mais será cobrado.`);
-  const error=billing.renewalError?`<div class="notice warm" role="status"><strong>Não conseguimos cobrar a renovação.</strong> <span>${esc(billing.renewalError)}</span> Troque o cartão abaixo ou pague com PIX.</div>`:'';
+  const error=billing.renewalError?`<div class="notice warm" role="status"><strong>Não conseguimos cobrar a renovação.</strong> <span>${esc(billing.renewalError)}</span> Troque o cartão abaixo para continuar.</div>`:'';
   const mustChoose=!active||(billing.legacy&&!billing.scheduledPlan);
   const toggle=next?`<button type="button" class="outline" data-card-action="renew-off">Cancelar renovação automática</button>`:active&&!billing.legacy?`<button type="button" class="primary" data-card-action="renew-on">Reativar renovação automática</button>`:'';
   return `<section class="card billing-card" aria-labelledby="billing-title"><p class="eyebrow">CARTÃO E RENOVAÇÃO</p><h2 id="billing-title">${esc(c.brand||'Cartão')} •••• ${esc(c.last4)}</h2><p class="form-help">Validade ${String(c.expMonth).padStart(2,'0')}/${c.expYear}</p>${lines.map(l=>`<p>${l}</p>`).join('')}${error}

@@ -12,7 +12,7 @@ const KEY='ssp_test_'+'0'.repeat(40),DAY=86400000,origin='https://site.example.t
 
 function setup(t,{consents=false,six7pay=false}={}){
  const DB=integrationDB({consents});t.after(()=>DB.sql.close());
- const env={DB,PUBLIC_ORIGIN:origin,VERCEL_ORIGIN_SECRET:secret,DEEPSEEK_API_KEY:'test-key',...(six7pay?{SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_ESTABLISHMENT:'440627'}:{})};
+ const env={DB,PUBLIC_ORIGIN:origin,VERCEL_ORIGIN_SECRET:secret,DEEPSEEK_API_KEY:'test-key',...(six7pay?{SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_PIX:'on',SIX7PAY_ESTABLISHMENT:'440627'}:{})};
  const call=async(path,data,cookie,method,ip='203.0.113.7')=>{const r=await worker.fetch(new Request(backend+'/api/'+path,{method:method||(data?'POST':'GET'),headers:{Origin:origin,'x-mentra-origin-secret':secret,'x-vercel-forwarded-for':ip,...(cookie?{Cookie:cookie}:{})},body:data?JSON.stringify(data):undefined}),env);return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};};
  const signup=async(email='legal@example.test',password='synthetic-legal-password')=>{const r=await call('register',{name:'Pessoa Teste',email,password,plan:'essencial',acceptTerms:true});assert.equal(r.status,200,JSON.stringify(r.body));return {...r,password,id:r.body.user.id};};
  return {DB,env,call,signup};
@@ -182,7 +182,7 @@ test('exportação inclui pedidos, consentimentos e registros de acesso',async t
 test('páginas legais publicadas estão em dia com dist/legal.mjs e cobrem as exigências',()=>{
  for(const [file,content] of Object.entries(legalPages()))assert.equal(readFileSync(new URL('../'+file,import.meta.url),'utf8').replace(/\r\n/g,'\n'),content,file+' desatualizado: rode node scripts/legal-pages.mjs');
  const terms=termsSections({plans:DEFAULT_OFFERS}).map(s=>s.title+s.body.join('')).join('').replace(/ /g,' ');
- for(const needle of ['art. 49','não renova sozinho','renova automaticamente','Teste grátis de 7 dias','No 5º dia','Cancelar renovação automática','estornamos na mesma hora','App Store','Google Play','Desconectar calendário','myaccount.google.com/permissions','Apagar meus dados','Excluir minha conta','Contestação','Cobrança indevida','R$ 588','R$ 195','R$ 99','Mensagens sem limite','também durante o teste grátis','só acontece se você escolher'])assert.ok(terms.includes(needle),needle);
+ for(const needle of ['art. 49','só no cartão de crédito','renova automaticamente','Teste grátis de 7 dias','No 5º dia','Cancelar renovação automática','estornamos na mesma hora','App Store','Google Play','Desconectar calendário','myaccount.google.com/permissions','Apagar meus dados','Excluir minha conta','Contestação','Cobrança indevida','R$ 588','R$ 195','R$ 99','Mensagens sem limite','também durante o teste grátis','só acontece se você escolher'])assert.ok(terms.includes(needle),needle);
  const privacy=privacySections().map(s=>s.title+s.body.join('')).join('');
  for(const needle of ['Encarregado','art. 11, I','art. 33','DeepSeek','China','Cloudflare','Six7Pay','art. 18','ANPD','Marco Civil'])assert.ok(privacy.includes(needle),needle);
  assert.match(readFileSync(new URL('../dist/excluir-conta.html',import.meta.url),'utf8'),/id="deletion-form"/);

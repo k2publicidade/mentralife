@@ -22,7 +22,7 @@ export function priceMarkup(p,plans=[]){
  if(!(p.installments>1))return `<p class="plan-price"><strong>${mainPrice(p)}</strong> <small>por ${per}</small></p>`;
  return `<p class="plan-price promo">${off?`<span class="plan-price-from">De <s>${brlShort(p.priceCents+off)}</s></span> `:''}<span class="plan-price-now">${off?'por ':''}<strong>${mainPrice(p)}</strong></span> <small>${brlShort(p.priceCents)} por ${per}${off?`, com ${brlShort(off)} de desconto`:''}</small></p>`;
 }
-export const planFinePrint=(plans=[])=>plans.some(p=>savings(p,plans))?'<p class="plan-fineprint">Desconto em relação ao mesmo tempo no plano mensal. Parcelas sem juros. No cartão, a assinatura renova no mesmo valor até você cancelar. No PIX, o total é pago à vista.</p>':'';
+export const planFinePrint=(plans=[])=>plans.some(p=>savings(p,plans))?'<p class="plan-fineprint">Desconto em relação ao mesmo tempo no plano mensal. Parcelas sem juros. Pagamento no cartão de crédito: a assinatura renova no mesmo valor até você cancelar.</p>':'';
 /** O que está incluído, igual nos três períodos. Sem limite de mensagens, salvo se o painel definir um. */
 export function planFeatures(p){
  return [p.appMonthly?`${number(p.appMonthly)} respostas da IA no app por mês`:'Mensagens com a IA sem limite',p.whatsappMonthly?`${number(p.whatsappMonthly)} respostas pelo WhatsApp por mês`:p.whatsappMonthly===0||p.whatsapp===false?'':'Mentra no app e no WhatsApp','Agenda, tarefas e documentos','Finanças e recibos em PDF','Mentra Futuro, Impulso e bem-estar'].filter(Boolean);

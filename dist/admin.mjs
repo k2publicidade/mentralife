@@ -201,7 +201,7 @@ async function renderBrain(){
 function describe(item){
  const who=item.actor?esc(item.actor.name||item.actor.email):'Uma conta removida';
  if(item.kind==='subscription'){const target=item.target?`<b>${esc(item.target.name)}</b> <span class="am-muted">(${esc(item.target.email)})</span>`:'<b>uma conta removida</b>';return {icon:'key',text:`${who} definiu ${target} como <b>${esc(subscriptionLabel(item.status))}</b> no plano ${esc(planName(item.plan))}.`};}
- if(item.kind==='payment_refund')return {icon:'card',text:`${who} estornou um pagamento PIX.`};
+ if(item.kind==='payment_refund')return {icon:'card',text:`${who} estornou um pagamento.`};
  if(item.kind==='plan_catalog_updated')return {icon:'tag',text:`${who} atualizou o catálogo de planos.`};
  if(item.kind==='brain_guidance_updated')return {icon:'spark',text:`${who} atualizou as orientações do cérebro da Mentra.`};
  if(item.kind==='feedback_status')return {icon:'chat',text:`${who} alterou a situação de um relato de feedback.`};
@@ -392,7 +392,7 @@ async function renderPayments(){
   el.innerHTML=`<div class="am-pay-summary">
    <div class="am-card am-pay-stat"><span>Saldo disponível na Six7Pay</span><b class="num">${balance?money(balance.available):'—'}</b><small>${balance?'A liberar: '+money(balance.blocked)+' · liquidação em D+1':'Saldo indisponível agora'}</small></div>
    <div class="am-card am-pay-stat"><span>Pagos (últimos 100 pedidos)</span><b class="num">${money(paid.reduce((s,i)=>s+i.amount,0))}</b><small>${plural(paid.length,'pagamento confirmado','pagamentos confirmados')}</small></div>
-   <div class="am-card am-pay-stat"><span>Checkout no site</span><b>${checkout?'Ligado':'Desligado'}</b><small>PIX via Six7Pay · estabelecimento 440627</small></div>
+   <div class="am-card am-pay-stat"><span>Checkout no site</span><b>${checkout?'Ligado':'Desligado'}</b><small>Cartão via Six7Pay · estabelecimento 440627</small></div>
   </div>
   ${items.length?`<div class="am-card am-table-wrap"><table class="am-table"><thead><tr><th scope="col">Conta</th><th scope="col">Plano</th><th scope="col">Valor</th><th scope="col">Situação</th><th scope="col">Data</th><th scope="col" class="am-col-act"><span class="am-sr">Ações</span></th></tr></thead><tbody>
   ${items.map(i=>{const [label,tone]=i.refunded_at?['Estornado','danger']:(PAY[i.status]||[i.status,'']);return `<tr>
@@ -403,7 +403,7 @@ async function renderPayments(){
    <td class="num" title="${new Date(i.created_at).toLocaleString('pt-BR')}">${fmtDate(i.paid_at||i.created_at)}</td>
    <td class="am-col-act">${i.status==='paid'&&!i.refunded_at?`<button type="button" class="am-btn ghost sm" data-refund="${esc(i.id)}" data-refund-label="${esc((i.name||i.email||'')+' · '+money(i.amount))}">Estornar</button>`:''}</td>
   </tr>`;}).join('')}
-  </tbody></table></div>`:`<div class="am-card am-empty">${ico('card')}<b>Nenhuma cobrança ainda.</b><span>As cobranças PIX aparecem aqui assim que alguém escolhe um plano.</span></div>`}
+  </tbody></table></div>`:`<div class="am-card am-empty">${ico('card')}<b>Nenhuma cobrança ainda.</b><span>As cobranças aparecem aqui assim que alguém assina.</span></div>`}
   <p class="am-small am-muted">O estorno devolve o valor integral ao pagador e retira os dias liberados por aquele pagamento. Estornos feitos direto no painel da Six7Pay também são detectados (verificação a cada 6 h).</p>`;
  }catch(error){if(error.status===401||error.status===403)return accessError(error);el.innerHTML=`<div class="am-card am-empty">${ico('alert')}<b>Não foi possível carregar os pagamentos.</b><span>${esc(error.message||'')}</span></div>`;}
 }

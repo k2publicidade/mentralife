@@ -1,4 +1,8 @@
-# Pagamentos com Six7Pay (PIX)
+# Pagamentos com Six7Pay
+
+**Desde 30/12/2026 o pagamento é só no cartão de crédito** (decisão da Larissa). O PIX saiu das telas e dos Termos, e `POST /api/six7pay/checkout` responde 410 sem `SIX7PAY_PIX=on`; o código do servidor ficou para pedidos antigos, estornos e uma eventual volta. As partes sobre PIX abaixo são histórico.
+
+**Débito:** não disponível. A [criação de transação da Paytime](https://docs-parceiro.paytime.com.br/docs/criar-transa%C3%A7%C3%A3o-para-um-estabelecimento) só documenta `CREDIT` e `PIX`. A Larissa aceitou só crédito.
 
 O gateway é a Six7Pay (API Paytime), estabelecimento **440627** — NEXO ENTRETENIMENTO E EVENTOS CULTURAIS LTDA. O guia de integração (PDF confidencial) fica com o proprietário e não entra no repositório.
 
@@ -82,11 +86,11 @@ Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card
 - **Aviso:** um só, no 5º dia, com o período, o valor e a data. Aparece em Hoje até a pessoa tocar em "Continuar com a Mentra" (`POST /api/card/notice`) ou vai junto de uma resposta do WhatsApp, o que vier primeiro (`trial_notice_at`). O valor e a data ficam sempre visíveis ao cadastrar o cartão, em Planos e em Meu espaço.
 - **Trocar de período:** `POST /api/card/plan` guarda a escolha em `renewal_offer`, sem cobrar na hora.
 - **Cobrança:** no teste, só depois que os 7 dias terminam. Nas renovações, até 2 h antes do fim do período. O cron cobra o plano pelo token, com o mesmo pedido do PIX (`six7pay_orders.method='card'`). Por isso estorno, arrependimento (7 dias após cada cobrança), retenção após exclusão e /admin valem para o cartão.
-- **Recusa:** novas tentativas em 1, 2 e 3 dias (`renewal_retry_days`). Depois disso para, e a pessoa vê o aviso em Planos e no pop-up. Trocar o cartão ou pagar PIX zera as tentativas.
+- **Recusa:** novas tentativas em 1, 2 e 3 dias (`renewal_retry_days`). Depois disso para, e a pessoa vê o aviso em Planos e no pop-up. Trocar o cartão zera as tentativas.
 - **Cancelar:** Planos ou Meu espaço → Cancelar renovação automática (`POST /api/card/renewal`), ou remover o cartão (`DELETE /api/card`). Nada mais é cobrado; o acesso vai até o fim do período.
 - **Sem direito ao teste** (já pagou antes): "Assinar com cartão" (`POST /api/card` com `plan`) cobra o plano na hora e liga a renovação.
 - **Dados guardados:** token da Six7Pay, bandeira, 4 últimos números, validade e dados do titular exigidos pela bandeira (nome, CPF, telefone, endereço) em `payment_methods`. Número e CVV passam pelo Worker só para a Six7Pay e nunca são gravados nem registrados em log (os testes conferem todas as tabelas).
-- **3DS (antifraude):** desligado. Se o banco exigir autenticação (`analyse_status: WAITING_AUTH`), a pessoa é orientada a usar outro cartão ou PIX. Ligar o 3DS exige SDK e domínio autorizado pela Six7Pay.
+- **3DS (antifraude):** desligado. Se o banco exigir autenticação (`analyse_status: WAITING_AUTH`), a pessoa é orientada a usar outro cartão. Ligar o 3DS exige SDK e domínio autorizado pela Six7Pay.
 - **Apps das lojas:** não mostram nem cadastram cartão (Apple 3.1.1).
 
 | Variável | Onde | Valor |
@@ -98,7 +102,7 @@ Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card
 
 ## Ainda não implementado
 
-- **PIX Automático (agendado):** a Six7Pay não oferece. Quem paga por PIX não tem teste grátis.
+- **PIX Automático (agendado):** a Six7Pay não oferece. O PIX está desligado.
 - **Boleto.**
 ## Estornos e painel de pagamentos (/admin → Pagamentos)
 

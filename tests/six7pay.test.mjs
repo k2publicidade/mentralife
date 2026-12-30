@@ -19,7 +19,7 @@ const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
 
 async function setup(t,extra={}){
  const DB=database(),origin='https://site.example.test',backend='https://worker.example.test',secret='a'.repeat(64);
- const env={DB,PUBLIC_ORIGIN:origin,VERCEL_ORIGIN_SECRET:secret,SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_ESTABLISHMENT:'440627',...extra};
+ const env={DB,PUBLIC_ORIGIN:origin,VERCEL_ORIGIN_SECRET:secret,SIX7PAY_API_KEY:KEY,SIX7PAY_CHECKOUT:'on',SIX7PAY_PIX:'on',SIX7PAY_ESTABLISHMENT:'440627',...extra};
  t.after(()=>DB.sql.close());
  const call=(path,data,cookie,method)=>worker.fetch(new Request(backend+'/api/'+path,{
   method:method||(data?'POST':'GET'),headers:{Origin:origin,'x-mentra-origin-secret':secret,...(cookie?{Cookie:cookie}:{})},
