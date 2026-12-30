@@ -46,7 +46,7 @@ try{for(const [name,engine] of [['android-chromium',chromium],['ios-webkit',webk
     const layout=await page.evaluate(()=>({width:innerWidth,content:document.documentElement.scrollWidth,main:!!document.querySelector('#main-content h1')}));
     assert.ok(layout.content<=layout.width+1,`${name} ${width} ${route}: overflow ${layout.content}`);assert.ok(layout.main);checks++;
    }
-   if(width===390){await page.evaluate(()=>location.hash='/hoje');await page.getByRole('heading',{name:/Seu dia/}).waitFor();await page.screenshot({path:`qa/mobile/${packaged?'packaged-':''}${name}-home.png`,fullPage:true});}
+   if(width===390){await page.evaluate(()=>location.hash='/hoje');await page.getByRole('heading',{name:/Sua vida inteira/}).waitFor();await page.screenshot({path:`qa/mobile/${packaged?'packaged-':''}${name}-home.png`,fullPage:true});}
   }
   await page.evaluate(()=>location.hash='/perfil');
   const input=page.locator('input').first();if(await input.count())assert.ok(await input.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
@@ -74,13 +74,13 @@ try{for(const [name,engine] of [['android-chromium',chromium],['ios-webkit',webk
   checks+=2;
   await page.setViewportSize({width:1440,height:960});
   await page.goto(origin+'/?visual-check#/hoje');
-  await page.getByRole('heading',{name:/Seu dia/}).waitFor();
+  await page.getByRole('heading',{name:/Sua vida inteira/}).waitFor();
   assert.ok(await page.getByRole('navigation',{name:'Navegação principal'}).getByRole('link',{name:'Hoje',exact:true}).evaluate(a=>a.getAttribute('aria-current')==='page'));
   assert.ok(await page.evaluate(async()=>{
    const faces=await Promise.all([document.fonts.load('16px Outfit'),document.fonts.load('450 32px Fraunces')]);
    return faces.every(matches=>matches.some(face=>face.status==='loaded'));
   }));
-  await page.locator('.hero-mascot-image').evaluate(image=>image.decode());
+  await page.locator('.gp-face img').evaluate(image=>image.decode());
   await page.screenshot({path:`qa/mobile/${packaged?'packaged-':''}${name}-desktop-home.png`});
   checks++;
   if(packaged){
