@@ -180,8 +180,8 @@ test('Six7Pay: estorno pelo admin devolve uma vez e retira os dias do pedido; es
  const refund=await call('admin/payments/refund',{orderId:order.id,confirm:true},adminCookie);
  assert.equal(refund.status,200);
  const reversal=calls.find(c=>c.path.endsWith('/reversal'));
- assert.deepEqual(reversal.body,{amount:9900},'estorna o valor cobrado');
- assert.equal(reversal.headers['Idempotency-Key'],'estorno-'+order.id);
+ assert.deepEqual(reversal.body,{use_account:true},'estorno integral');
+ assert.equal(reversal.headers['Idempotency-Key'],'estorno-'+order.id+'-conta');
  assert.equal((await me()).subscription.status,'canceled');
  assert.equal((await call('admin/payments/refund',{orderId:order.id,confirm:true},adminCookie)).status,409);
  assert.equal(calls.filter(c=>c.path.endsWith('/reversal')).length,1);
