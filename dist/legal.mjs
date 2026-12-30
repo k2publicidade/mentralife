@@ -17,11 +17,12 @@ export const COMPANY = {
 };
 
 export const LEGAL = {
- // Texto dos planos aprovado pela Larissa em 30/12/2026.
- termsVersion: '2026-12-30.4',
+ // Textos dos planos e da IA aprovados pela Larissa em 30/12/2026.
+ termsVersion: '2026-12-30.5',
+ aiTermsVersion: '2026-12-30.5', // corrigir, apagar, memória e saúde pela conversa só para quem aceitou esta versão ou mais nova
  termsEffectiveDate: '30 de dezembro de 2026',
- privacyVersion: '2026-11-26.3',
- effectiveDate: '26/11/2026',
+ privacyVersion: '2026-12-30.1',
+ effectiveDate: '30/12/2026',
  minimumAge: 18,
  withdrawalDays: 7,          // CDC, art. 49
  changeNoticeDays: 15,       // aviso antes de mudanças relevantes
@@ -109,10 +110,14 @@ export function termsSections({company=COMPANY,plans=[]}={}){
  ]},
  {id:'ia',title:'3. Assistente de IA e agenda',body:[
   p('A Mentra IA responde perguntas sobre a sua organização e pode executar somente estas ações:'),
-  ul(['<strong>Sugerir:</strong> orientar, resumir e analisar seus dados, sem gravar nada;','<strong>Criar:</strong> tarefas, compromissos na agenda da Mentra, receitas e despesas já realizadas e contas financeiras, quando o pedido for claro (por exemplo, “gastei R$ 35,90 no almoço”);','<strong>Não executa:</strong> edição ou exclusão de registros que já existem, envio de convites ou mensagens a outras pessoas, gravação em calendários externos, pagamentos, transferências ou alterações em dados de saúde.']),
-  p('<strong>Confirmação.</strong> Quando o pedido é claro, a IA grava o registro na hora, sem pedir uma confirmação a mais, e a resposta mostra exatamente o que foi criado. Se faltar alguma informação, como data, horário ou valor, a IA pergunta antes e não grava nada. Pedidos repetidos não geram registros duplicados.'),
+  ul(['<strong>Sugerir:</strong> orientar, resumir e analisar seus dados, sem gravar nada;','<strong>Criar:</strong> tarefas, compromissos na agenda da Mentra, receitas e despesas já realizadas e contas financeiras, quando o pedido for claro (por exemplo, “gastei R$ 35,90 no almoço”), além de recibos e documentos que você mandar guardar;','<strong>Corrigir, apagar e marcar como pago:</strong> a Mentra corrige, apaga, conclui e marca como pago os registros que já existem, quando você pede com clareza. Ela faz na hora e responde o que mudou. Marcar como pago só registra: a Mentra não faz pagamentos;','<strong>Registrar e consultar saúde:</strong> só com a sua autorização própria para saúde pela conversa (veja o Aviso de Privacidade);','<strong>Não executa:</strong> pagamentos, transferências, mensagens a outras pessoas, gravação em calendários externos e acesso ao cofre de senhas.']),
+  p('<strong>Desfazer.</strong> Você pode pedir para desfazer. A Mentra guarda as últimas 10 alterações feitas pela conversa, por até 30 dias. Se o registro tiver mudado depois, ela avisa em vez de desfazer.'),
+  p('<strong>Memória.</strong> A Mentra pode lembrar do que você conta, como preferências, rotina e nomes de pessoas próximas, para perguntar menos. Você vê, apaga e desliga em Meu espaço.'),
+  p('<strong>Palavras de acolhimento.</strong> A Mentra pode oferecer uma mensagem curta de conforto inspirada na Bíblia. Você pode desligar em Meu espaço ou pedir na conversa. Ela não substitui apoio psicológico, médico ou religioso.'),
+  p('<strong>Contas criadas antes desta versão.</strong> Corrigir e apagar, memória e saúde pela conversa só passam a funcionar depois que você aceitar estes Termos no aplicativo, em Meu espaço.'),
+  p('<strong>Confirmação.</strong> Quando o pedido é claro, a IA grava o registro na hora, sem pedir uma confirmação a mais, e a resposta mostra exatamente o que foi feito. Se faltar alguma informação, como data, horário ou valor, a IA pergunta antes e não grava nada. Pedidos repetidos não geram registros duplicados.'),
   p('<strong>Qual calendário.</strong> Os compromissos criados pela IA entram só na agenda da própria Mentra, no fuso horário da sua conta (horário de Brasília, se nenhum outro tiver sido escolhido). A IA nunca grava no Google Agenda nem em outro calendário externo.'),
-  p('<strong>Como corrigir.</strong> Abra o registro na Agenda, em Tarefas ou em Finanças e edite ou exclua. Você também pode pedir à IA para criar um registro novo com os dados certos.'),
+  p('<strong>Como corrigir.</strong> Abra o registro na Agenda, em Tarefas ou em Finanças e edite ou exclua, ou peça a correção à Mentra na conversa.'),
   p('<strong>Google Agenda (opcional).</strong> A integração apenas <em>lê</em> a sua agenda principal. Cada importação mostra uma revisão e só grava o que você confirmar. Para revogar o acesso, use Minha vida → Agenda → Desconectar calendário. Você também pode remover a permissão em <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.'),
   p('A IA pode errar. Confira valores, datas e horários. As respostas não substituem orientação médica, nutricional, psicológica, jurídica ou financeira profissional. Para usar a IA, você precisa dar uma autorização própria, porque o conteúdo é processado por um fornecedor no exterior (veja o Aviso de Privacidade).')
  ]},
@@ -196,7 +201,7 @@ export function privacySections({company=COMPANY}={}){
   table(['Dados','Para quê','Base legal (LGPD)'],[
    ['Cadastro: nome, e-mail e senha (guardada apenas como hash protegido)','Criar e proteger a conta e falar com você sobre ela','Execução de contrato (art. 7º, V)'],
    ['Conteúdo que você insere: anotações, tarefas, agenda, finanças, documentos e fotos, conversas e memória da IA (opcional)','Guardar, sincronizar e exibir para você','Execução de contrato (art. 7º, V)'],
-   ['Dados de saúde e bem-estar que você registrar, como consultas, medicamentos, sono e disposição','Organizar e exibir esses registros apenas para você','Consentimento específico e destacado (art. 11, I), pedido na primeira vez que você usa a área de saúde'],
+   ['Dados de saúde e bem-estar que você registrar, como consultas, medicamentos, sono e disposição','Organizar e exibir esses registros apenas para você e, se você autorizar à parte, registrar e consultar pela conversa com a IA','Consentimento específico e destacado (art. 11, I), pedido na primeira vez que você usa a área de saúde. O uso pela IA tem uma autorização própria'],
    ['Perguntas, áudios e o contexto enviado à Mentra IA','Gerar respostas e executar as ações pedidas','Execução de contrato e consentimento específico para a transferência internacional (art. 33, VIII)'],
    ['Pagamentos: plano, valor, datas, situação e identificador da transação','Liberar o acesso, conciliar, estornar e cumprir obrigações fiscais','Execução de contrato e obrigação legal (art. 7º, II e V)'],
    ['Cartão de crédito: token da Six7Pay, bandeira, 4 últimos números, validade e dados do titular exigidos pela bandeira (nome, CPF, telefone e endereço). O número completo e o código de segurança não são guardados','Verificar o cartão, cobrar a renovação automática que você autorizou e evitar fraude','Execução de contrato (art. 7º, V)'],
@@ -206,7 +211,10 @@ export function privacySections({company=COMPANY}={}){
    ['Registros técnicos: limites de uso, contagem de mensagens de IA e eventos de segurança da conta','Prevenir fraude e abuso e manter o serviço','Legítimo interesse (art. 7º, IX) e execução de contrato']
   ]),
   p('Não usamos seus dados para publicidade, não vendemos dados e não criamos perfis para terceiros. Não usamos cookies de rastreamento: o único cookie é o de sessão, necessário para manter você conectado.'),
-  p('<strong>O que vai e o que não vai para a IA.</strong> A IA recebe a pergunta e um recorte da sua organização necessário para responder, como compromissos, tarefas, totais financeiros e nomes de contas. Fotos e PDFs só vão quando você mesmo os anexa na conversa ou manda pelo WhatsApp. Dados de saúde, documentos guardados na Biblioteca, senhas, dados de cartão e credenciais nunca são enviados à IA.')
+  p('<strong>O que vai e o que não vai para a IA.</strong> A IA recebe a pergunta e um recorte da sua organização necessário para responder, como compromissos, tarefas, totais financeiros e nomes de contas. Fotos e PDFs só vão quando você mesmo os anexa na conversa ou manda pelo WhatsApp. Dados de saúde só são enviados à IA com a sua autorização própria. Documentos guardados na Biblioteca, senhas, dados de cartão e credenciais nunca são enviados à IA.'),
+  p('<strong>Memória da IA.</strong> Guardamos frases curtas sobre o que você contou, para personalizar as respostas. Elas são enviadas à DeepSeek, na China, junto com a sua pergunta. A Mentra é orientada a não guardar senhas, documentos, dados de cartão, saúde, religião, política nem intimidades de outras pessoas. Você pode ver, apagar ou desligar a qualquer momento.'),
+  p('<strong>Alterações recentes.</strong> Para permitir o desfazer, guardamos por até 30 dias o que foi mudado ou apagado pela conversa, no máximo 10 pedidos. Isso é apagado quando você usa Apagar meus dados ou exclui a conta.'),
+  p('<strong>Saúde pela conversa.</strong> Os dados de saúde só vão para a IA se você der uma autorização própria, separada da autorização de guardar. Com ela, o que você disser e o recorte necessário dos seus registros de saúde são enviados à DeepSeek, na China. Sem ela, a saúde fica só no aplicativo. Você pode retirar a autorização quando quiser em Meu espaço → Privacidade. A partir daí, seus registros de saúde deixam de ser enviados. O que já foi escrito na conversa continua no histórico.')
  ]},
  {id:'fornecedores',title:'3. Fornecedores e transferência internacional',body:[
   p('Compartilhamos dados apenas com fornecedores que operam o serviço em nosso nome, cada um limitado à sua função:'),
@@ -224,7 +232,7 @@ export function privacySections({company=COMPANY}={}){
  ]},
  {id:'retencao',title:'4. Por quanto tempo guardamos',body:[
   ul([
-   'Conta e conteúdo: enquanto a conta existir. Um item excluído de forma definitiva, inclusive ao esvaziar a lixeira, ou o conteúdo apagado com “Apagar meus dados” sai do banco de dados na hora.',
+   'Conta e conteúdo: enquanto a conta existir. Um item excluído de forma definitiva, inclusive ao esvaziar a lixeira, ou o conteúdo apagado com “Apagar meus dados” sai do banco de dados na hora. O que foi apagado pela conversa com a Mentra fica guardado por até 30 dias para permitir o desfazer.',
    `Cópias de segurança criptografadas: até ${LEGAL.backupRetentionDays} dias. Elas só são usadas para recuperar o serviço depois de um incidente.`,
    `Registros técnicos (pedidos de IA, transcrições, filas de integração e lembretes enviados): até ${LEGAL.technicalRetentionDays} dias.`,
    `Registros de acesso (IP, data e hora): ${LEGAL.accessLogMonths} meses, como exige o art. 15 do Marco Civil da Internet, mesmo depois da exclusão da conta.`,
@@ -241,7 +249,7 @@ export function privacySections({company=COMPANY}={}){
    'corrigir dados incompletos ou desatualizados: edite diretamente no app, ou peça ao encarregado;',
    'obter a portabilidade: a exportação gera um arquivo JSON legível por máquina;',
    'pedir a eliminação: Meu espaço → Apagar meus dados (mantém a conta) ou Excluir minha conta. Fora do app, use a página <a href="'+LEGAL_LINKS.deletion+'">Excluir conta</a>;',
-   'revogar consentimentos: Meu espaço → Privacidade (IA e saúde). A revogação não afeta o que foi feito antes dela;',
+   'revogar consentimentos: Meu espaço → Privacidade (IA, saúde e saúde pela conversa). A revogação não afeta o que foi feito antes dela;',
    'saber com quem compartilhamos seus dados (item 3), pedir informações sobre o tratamento e se opor a um tratamento feito com base em legítimo interesse;',
    'pedir revisão de decisões automatizadas: a Mentra não toma decisões automatizadas que afetem seus interesses. A IA só executa o que você pede.'
   ]),

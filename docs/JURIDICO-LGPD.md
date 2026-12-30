@@ -31,7 +31,7 @@ O mesmo comando grava a linha `COMPANY_LINE` (quem opera a Mentra Life, CNPJ e c
 `build:vercel` recusa publicar sem nome empresarial, CNPJ, endereço, e-mail e horário. `MENTRA_ALLOW_LEGAL_DRAFT=1` libera o build mesmo assim, só para testes. O domínio continua registrado em nome de pessoa física (CPF); vale transferi-lo para o CNPJ.
 
 Ao mudar um texto de forma relevante:
-> Os Termos do plano em três períodos (versão 2026-12-30.4) foram aprovados pela Larissa em 30/12/2026. A revisão por advogado continua recomendada. Para travar a publicação de um novo rascunho, use `LEGAL.termsDraft: true` em `dist/legal.mjs`.
+> Os Termos do plano em três períodos (versão 2026-12-30.4) e os textos da IA (Termos 2026-12-30.5 e Aviso 2026-12-30.1) foram aprovados pela Larissa em 30/12/2026. A revisão por advogado continua recomendada. Para travar a publicação de um novo rascunho, use `LEGAL.termsDraft: true` em `dist/legal.mjs`.
 
 1. Troque `termsVersion` ou `privacyVersion` e `effectiveDate`.
 2. Gere as páginas novamente.
