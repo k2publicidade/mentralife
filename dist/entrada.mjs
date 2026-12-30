@@ -1,5 +1,22 @@
-// Página de entrada do site (antes do login): abertura interativa, frases que abrem telas do app, Impulso e dúvidas.
+// Página de entrada do site (antes do login): abertura interativa, frases que abrem telas do app, Futuro, Impulso e dúvidas.
 // Tudo o que a pessoa digita ou toca aqui fica no aparelho dela: nada é enviado e nenhuma IA é chamada.
+
+/* ---------- demonstração do Mentra Futuro ---------- */
+// Conta de exemplo, simples de propósito; a simulação de verdade fica em future-core.mjs.
+const brl=n=>'R$ '+Math.round(n).toLocaleString('pt-BR'),RESERVA=500;
+const conta={custo:2800,sobra:600,tem:1500};
+const COMPRAS=[['Geladeira',2800],['Celular',1600],['Material escolar',900],['Conserto do carro',1300],['Viagem',4000]];
+const CAMPOS=[['custo','Quanto custa',200,10000],['sobra','Quanto sobra por mês',100,3000],['tem','Quanto você já tem',0,10000]];
+function caminhos(){
+ const menos=conta.custo*.65,n=Math.max(1,Math.ceil((conta.custo+RESERVA-conta.tem)/conta.sobra));
+ return [['Comprar agora',conta.tem-conta.custo,'À vista, com o valor completo'],[`Esperar ${n===1?'1 mês':n+' meses'}`,conta.tem+n*conta.sobra-conta.custo,'A mesma compra, com mais folga'],['Escolher um mais barato',conta.tem-menos,`Uma opção de até ${brl(menos)}`]];}
+function resultado(){const c=caminhos(),max=Math.max(...c.map(x=>Math.abs(x[1])),1);
+ return c.map(([t,s,d])=>{const cabe=s>=RESERVA;return `<li class="${cabe?'cabe':''}"><b>${t}</b><strong>${s<0?'Faltam '+brl(-s):'Sobram '+brl(s)}</strong><small>${d}</small><em>${cabe?'Cabe no bolso':s<0?'Não cabe':'Fica apertado'}</em><i style="--w:${s<0?0:Math.max(4,Math.round(s/max*100))}%"></i></li>`;}).join('');}
+const demoFuturo=()=>`<div class="dx dx-f"><div class="dx-in"><div class="dx-op" role="group" aria-label="O que você quer comprar?">${COMPRAS.map(([t,c])=>`<button type="button" data-compra="${c}" aria-pressed="${conta.custo===c}">${t}</button>`).join('')}</div>${CAMPOS.map(([k,l,a,b])=>`<label>${l}<output>${brl(conta[k])}</output><input type="range" data-dx="${k}" min="${a}" max="${b}" step="100" value="${conta[k]}"></label>`).join('')}</div><ol class="dx-out" aria-live="polite">${resultado()}</ol></div>`;
+// Um ouvinte só, preso à página de entrada.
+function ligarFuturo(site){const refaz=box=>{for(const r of box.querySelectorAll('[data-dx]'))r.previousElementSibling.textContent=brl(conta[r.dataset.dx]);box.querySelectorAll('[data-compra]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.compra===conta.custo)));box.querySelector('.dx-out').innerHTML=resultado();};
+ site.addEventListener('input',e=>{const k=e.target.dataset.dx;if(!k)return;conta[k]=+e.target.value;refaz(e.target.closest('.dx'));});
+ site.addEventListener('click',e=>{const b=e.target.closest('[data-compra]');if(!b)return;const box=b.closest('.dx');conta.custo=+b.dataset.compra;box.querySelector('[data-dx=custo]').value=conta.custo;refaz(box);});}
 
 /* ---------- demonstração do Impulso ---------- */
 const escolha={momento:'idea',tempo:15};
@@ -20,13 +37,14 @@ const NOTAS=[
  ['Conta de luz vence sexta',2,7,-2,3,-5,['wallet','Finanças','Conta de luz','Está na lista do que vence nesta semana']],
  ['Cadê o contrato?',69,3,62,1,5,['lock','Meus Arquivos','Contrato de aluguel','Guardado, você acha pelo nome']],
  ['Dentista às 15h',-1,41,0,36,4,['calendar','Agenda','Dentista, 15:00','Já está no seu dia']],
- ['Abrir um negócio',68,37,62,35,-4,['idea','Impulso','Abrir um negócio','Vira um plano, com um passo de cada vez']],
+ ['Será que dá para viajar?',68,37,52,35,-4,['path','Mentra Futuro','Viagem','Três caminhos para comparar com os seus números']],
  ['Quanto sobrou?',5,74,-2,69,-4,['wallet','Finanças','Sobraram R$ 1.240,00','O que entrou menos o que saiu no mês']],
  ['Presente da mãe',72,71,65,67,5,['check','Tarefas','Comprar o presente da mãe','Anotado em Minha Rotina']]
 ];
 // Entende o que a pessoa escreveu com regras simples, no próprio aparelho: nada é enviado e não há custo de IA.
 const REGRAS=[
  [/\b(suicid\w*|me matar|quero morrer|vontade de morrer|acabar com (a )?minha vida|tirar (a )?minha vida|me machucar|nao aguento mais viver)\b/,'life','Você não está só','Ligue 188, CVV','De graça, 24 horas. Se houver risco agora, ligue 192.'],
+ [/\b(viaj\w*|viagem|trocar de carro|comprar (um |o )?carro|comprar (uma |a )?casa|mudar de|casar|casamento|sair do emprego)\b/,'path','Mentra Futuro','','Três caminhos para comparar antes de decidir'],
  [/\b(gast\w+|paguei|comprei|recebi|ganhei|dinheiro|sobr\w+|econom\w+|divida\w*|cartao)\b|r\$/,'wallet','Finanças','','Anotado no seu mês'],
  [/\b(conta|contas|boleto|aluguel|fatura|vence\w*|imposto|ipva|iptu|mensalidade|pagar)\b/,'wallet','Finanças','','Na lista do que você tem para pagar'],
  [/\b(contrato|documento\w*|rg|cnh|cpf|passaporte|garantia|nota fiscal|recibo\w*|comprovante\w*|papel|papeis|exame)\b/,'lock','Meus Arquivos','','Um lugar só para guardar e achar pelo nome'],
@@ -56,6 +74,7 @@ const FRASES=[
 ];
 const palco=(k,icon)=>{const [i,,nome,texto,tela]=FRASES[k];return `<div class="pk-txt"><p class="rs-name">${icon(i)}${nome}</p><p class="pk-t">${texto}</p><button type="button" class="hs-go" data-criar>Começar agora</button></div><div class="pk-fone">${tela?`<img src="assets/telas/${tela}.webp" width="640" height="985" alt="Tela de ${nome} no aplicativo, com dados de exemplo">`:'<div class="pk-zap"><p>gastei 45 no mercado</p><p>Anotado: Mercado, R$ 45,00, hoje.</p><p>me lembra de pagar a luz na sexta</p><p>Anotado em Minha Rotina: pagar a luz, sexta.</p></div>'}</div>`;};
 const GRANDES=[
+ ['future','path','Mentra Futuro','“Se eu comprar agora, vai faltar depois?”','Descubra antes de gastar. Escolha a compra, ajuste os valores e compare três caminhos.',demoFuturo],
  ['plan','idea','Mentra Impulso','“Tenho uma ideia, mas não saio do lugar.”','Escolha o seu momento e veja a ideia virar quatro etapas possíveis.',demoImpulso]
 ];
 // O visitante marca o que hoje resolve em lugares separados. A comparação é com a vida dele, não com concorrentes.
@@ -77,7 +96,7 @@ export const alivioSite=()=>`<section class="rs-end"><h2>Respire.<br>Está tudo 
 export function montarHero(root,icon,criar){
  const hs=root.querySelector('.hs');if(!hs)return;
  const $=s=>hs.querySelector(s),still=matchMedia('(prefers-reduced-motion: reduce)').matches,face=$('.hs-face'),head=$('.hs-head'),card=$('.hs-card'),hint=$('.hs-hint'),notes=[...hs.querySelectorAll('.hs-note')],dots=[...hs.querySelectorAll('.hs-dots i')];
- let auto=0,left=notes.length;ligarImpulso(root.querySelector('.portal'));
+ let auto=0,left=notes.length;ligarFuturo(root.querySelector('.portal'));ligarImpulso(root.querySelector('.portal'));
  const um=root.querySelector('.um');um.querySelectorAll('button').forEach(b=>b.onclick=()=>{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');const n=um.querySelectorAll('[aria-pressed=true]').length;um.querySelector('.um-n').textContent=n;um.querySelector('.um-n+span').textContent=n===1?'lugar para lembrar':'lugares para lembrar';});
  root.querySelector('.portal').addEventListener('click',e=>{if(e.target.closest('[data-criar]')){criar();return;}
   const b=e.target.closest('[data-pk]');if(!b)return;const box=b.closest('.pk'),st=box.querySelector('.pk-palco');if(b.getAttribute('aria-expanded')==='true')return;
