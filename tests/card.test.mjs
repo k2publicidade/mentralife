@@ -167,7 +167,7 @@ test('aviso do 5º dia: data, valor e plano no app, e uma única vez junto da re
  const early=end-4*DAY,fifth=end-3*DAY;
  assert.equal((await billingInfo(env,person,plans,early)).notice,null);assert.equal(await trialEndingText(DB,person,plans,early),null);
  const info=await billingInfo(env,person,plans,fifth);assert.deepEqual(info.notice,{kind:'trial',at:end,renews:true});assert.equal(info.nextCharge.cents,58800);assert.equal(info.nextCharge.installments,12);
- const text=await trialEndingText(DB,person,plans,fifth);assert.match(text,/^Ana, que bom organizar.*Seu plano Anual começa .*, por 12x de R\$\s49 \(R\$\s588 por ano\)\. Se mudar de ideia, cancele no app/);
+ const text=await trialEndingText(DB,person,plans,fifth);assert.match(text,/^Ana, estou adorando.*A partir de .*, a gente continua junto no plano Anual, 12x de R\$\s49 \(R\$\s588 por ano\)\. Você muda ou cancela quando quiser, em Planos/);
  assert.equal(await trialEndingText(DB,person,plans,fifth+DAY),null,'uma vez só');
  // Um aviso só: enviado no WhatsApp, não aparece no app; e quem viu no app não recebe no WhatsApp.
  assert.equal((await billingInfo(env,person,plans,fifth)).notice,null);
@@ -229,7 +229,7 @@ test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, avi
  assert.equal(await whatsapp(),'ok');
  // Sexto dia: a resposta leva o aviso uma vez.
  DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()+2*DAY,Date.now()+2*DAY);
- assert.match(await whatsapp(),/^ok\n\nAna, que bom organizar.*3x de R\$\s65 \(R\$\s195 por trimestre\)/);assert.equal(await whatsapp(),'ok');
+ assert.match(await whatsapp(),/^ok\n\nAna, estou adorando.*3x de R\$\s65 \(R\$\s195 por trimestre\)/);assert.equal(await whatsapp(),'ok');
  DB.sql.prepare('UPDATE plan_usage SET whatsapp=100,app=400').run();
  assert.match(await whatsapp(),/100 respostas de WhatsApp do teste grátis/);assert.equal(await whatsapp(),null);
  const full=await chat();assert.equal(full.status,429);assert.match(full.body.error,/teste grátis/);

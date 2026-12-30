@@ -277,7 +277,7 @@ export async function trialEndingText(db,user,plans,now=Date.now()){
  const mine=await db.prepare('UPDATE subscriptions SET trial_notice_at=? WHERE user_id=? AND trial_notice_at IS NULL RETURNING user_id').bind(now,user.id).first();
  if(!mine)return null;
  const first=String(user.name).split(/\s+/)[0],date=new Date(sub.current_period_end).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'});
- return `${first}, que bom organizar esses dias com você! 💚 Seu plano ${plan.name} começa ${date}, por ${priceText(plan)}. Se mudar de ideia, cancele no app até lá, sem custo.`;
+ return `${first}, estou adorando organizar a vida com você! 💚 A partir de ${date}, a gente continua junto no plano ${plan.name}, ${priceText(plan)}. Você muda ou cancela quando quiser, em Planos, no app.`;
 }
 /** A pessoa viu o aviso no app: não aparece de novo, nem no WhatsApp. */
 export async function trialNoticeSeen(db,user,now=Date.now()){

@@ -42,8 +42,8 @@ export function billingNoticeMarkup(billing,{name=''}={}){
  let title,text,action='Ver meu plano';
  if(n.kind==='trial'){
   const when=new Date(n.at).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
-  title=next?`${first?first+', olha':'Olha'} tudo o que já organizamos!`:`${first?first+', seu':'Seu'} teste grátis vai até ${when}`;
-  text=next?`Seu plano ${next.name} começa ${when}, por ${priceText({...next,priceCents:next.cents})}. Se mudar de ideia, cancele até lá, sem custo.`:'Nada será cobrado, e seus dados continuam guardados.';
+  title=next?`${first?first+', estou':'Estou'} adorando organizar a vida com você!`:`${first?first+', seu':'Seu'} teste grátis vai até ${when}`;
+  text=next?`A partir de ${when}, a gente continua junto no plano ${next.name}, ${priceText({...next,priceCents:next.cents})}. Você muda ou cancela quando quiser, em Planos.`:'Nada será cobrado, e seus dados continuam guardados.';
   if(next)action='Ver meu plano';
  }else if(n.kind==='annual'){
   title=`Seu plano anual renova em ${dateBR(n.at)}`;
@@ -53,5 +53,5 @@ export function billingNoticeMarkup(billing,{name=''}={}){
   text=`Para você, nada muda até ${dateBR(n.at)}: valem o preço e os limites que você contratou. Depois dessa data, só cobramos se você escolher um período do plano novo.`;
   if(globalThis.mentraNative)text=`Para você, nada muda até ${dateBR(n.at)}: valem as condições que você contratou.`;else action='Conhecer os planos';
  }
- return `<section class="card billing-notice" role="status"><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="billing-notice-actions">${n.kind==='trial'?'<button type="button" class="primary" data-notice-seen>Entendi</button>':''}<a class="outline" href="${link}">${action}</a></div></section>`;
+ return `<section class="card billing-notice" role="status"><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="billing-notice-actions">${n.kind==='trial'?'<button type="button" class="primary" data-notice-seen>Continuar com a Mentra</button>':''}<a class="outline" href="${link}">${action}</a></div></section>`;
 }
