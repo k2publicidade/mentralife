@@ -17,7 +17,7 @@ export function createVaultUI(ctx){
  if(typeof document!=='undefined'&&typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(key&&hiddenAt&&Date.now()-hiddenAt>HIDDEN_LOCK_MS)lock();});
 
  function commit(next,message){
-  if(new TextEncoder().encode(JSON.stringify(next)).length>4950000){fail('Sua conta atingiu o limite atual de 5 MB. Remova arquivos antes de continuar.');return false;}
+  if(new TextEncoder().encode(JSON.stringify(next)).length>4950000){fail('Não conseguimos guardar isto agora. Escreva para contato@mentralife.com que a gente ajuda.');return false;}
   const previous=getState();setState(next);if(save()===false){setState(previous);fail('Não foi possível salvar. Seus dados anteriores foram mantidos.');return false;}
   closeModal();render();if(message)toast(message);return true;
  }

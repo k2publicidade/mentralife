@@ -15,7 +15,7 @@ export function createLibraryUI(ctx){
  const fail=message=>{const target=document.querySelector('#library-error');if(target)target.textContent=message;else toast(message);};
  function cancelPending(){generation++;controller?.abort();controller=null;pending=null;submitting=false;}
  function commit(next,message){
-  if(new TextEncoder().encode(JSON.stringify(next)).length>4950000){fail('Sua conta atingiu o limite atual de 5 MB. Exporte ou remova arquivos antes de continuar.');return false;}
+  if(new TextEncoder().encode(JSON.stringify(next)).length>4950000){fail('Não conseguimos guardar isto agora. Escreva para contato@mentralife.com que a gente ajuda.');return false;}
   const previous=getState();setState(next);if(save()===false){setState(previous);fail('Não foi possível preparar o salvamento. Seus dados anteriores foram mantidos.');return false;}
   closeModal();render();toast(message+' Confira a confirmação de salvamento no topo.');return true;
  }
