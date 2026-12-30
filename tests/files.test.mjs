@@ -44,14 +44,14 @@ test('recusa tamanho acima do limite, conteúdo trocado, formato errado e conta 
  assert.equal((await c.upload(pdf(10*MB+1))).status,413);
  assert.equal((await c.upload(pdf(900),{hash:'a'.repeat(64)})).status,422);
  assert.equal((await c.upload(Buffer.alloc(900,65))).status,422);
- assert.equal((await c.upload(pdf(2*MB))).status,201);const full=await c.upload(pdf(2*MB,2));assert.equal(full.status,413);assert.match(full.body.error,/3 MB/);
+ assert.equal((await c.upload(pdf(2*MB))).status,201);const full=await c.upload(pdf(2*MB,2));assert.equal(full.status,413);assert.match(full.body.error,/^Não conseguimos guardar/);assert.doesNotMatch(full.body.error,/MB|espaço|limite|exclu/i);
  assert.equal((await c.upload(pdf(2*MB),{user:c.users[1]})).status,201,'o limite é por conta');
  await later(c,0);assert.equal(c.env.FILES.items.size,2);assert.equal(c.DB.sql.prepare('SELECT COUNT(*) n FROM stored_files').get().n,2);
 });
 test('sem o R2 ativado o app avisa e nada muda',async()=>{
  const c=await fixture({FILES:undefined,FILES_BACKUP:undefined});
  assert.equal((await c.upload(pdf(900))).status,503);assert.equal((await c.call('me',{cookie:c.users[0].cookie})).body.files,null);await c.save([]);await processFiles(c.env);
- const on=await fixture({FILES_MAX_MB:'12',FILES_QUOTA_MB:'200'});assert.deepEqual((await on.call('me',{cookie:on.users[0].cookie})).body.files,{maxBytes:12*MB,quotaBytes:200*MB,partBytes:PART_BYTES});
+ const on=await fixture({FILES_MAX_MB:'12',FILES_QUOTA_MB:'200'});assert.deepEqual((await on.call('me',{cookie:on.users[0].cookie})).body.files,{maxBytes:12*MB,partBytes:PART_BYTES});
 });
 test('Lixeira mantém o arquivo; excluir de vez apaga na hora e a cópia de segurança sai em 90 dias',async()=>{
  const c=await fixture(),a=await c.upload(pdf(MB)),b=await c.upload(pdf(MB,2));

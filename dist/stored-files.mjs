@@ -11,8 +11,6 @@ export const filesInfo=()=>globalThis.mentraPlatform?.files||null;
 export const hasOriginal=doc=>Boolean(doc?.fileData||doc?.pdfData||doc?.fileId);
 export const sizeLabel=bytes=>bytes<MB?`${Math.ceil(bytes/1024)} KB`:`${(bytes/MB).toLocaleString('pt-BR',{maximumFractionDigits:1})} MB`;
 export const uploadLimitLabel=()=>filesInfo()?sizeLabel(filesInfo().maxBytes):'500 KB';
-/** A Lixeira também ocupa espaço, como nos dados da conta. */
-export const storedBytesUsed=documents=>documents.reduce((sum,d)=>sum+(d.fileId?d.fileSize||0:0),0);
 
 /** Devolve os campos do original para o documento: dentro da conta (fileData) ou guardado à parte (fileId). */
 export async function storeOriginal(file,{stateBytes=0,signal,api=platformApi}={}){

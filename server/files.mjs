@@ -7,9 +7,10 @@ const MB=1024*1024,HOUR=3600000,DAY=86400000,UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-)
 /** Partes do download no aplicativo de celular. Múltiplo de 3 para o base64 de cada parte poder ser emendado. */
 export const PART_BYTES=1572864;
 const number=(value,fallback,max)=>{const n=Number(value);return Number.isFinite(n)&&n>0?Math.min(n,max):fallback;};
-/** Para mudar os limites basta trocar as variáveis FILES_MAX_MB e FILES_QUOTA_MB do Worker. */
+/** Para mudar os limites basta trocar as variáveis FILES_MAX_MB e FILES_QUOTA_MB do Worker.
+ * FILES_QUOTA_MB é só um teto interno de segurança: por decisão da Larissa (30/12/2026), o app não fala dele. */
 export const fileLimits=env=>({maxBytes:Math.floor(number(env.FILES_MAX_MB,10,50)*MB),quotaBytes:Math.floor(number(env.FILES_QUOTA_MB,100,100000)*MB)});
-export const filesInfo=env=>env.FILES?{...fileLimits(env),partBytes:PART_BYTES}:null;
+export const filesInfo=env=>env.FILES?{maxBytes:fileLimits(env).maxBytes,partBytes:PART_BYTES}:null;
 const megabytes=bytes=>(bytes/MB).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store, private'}});
 
@@ -34,7 +35,7 @@ async function upload(req,env,user,id,url){
  // A soma e a reserva acontecem na mesma instrução: dois envios ao mesmo tempo não passam do limite.
  await db.prepare('INSERT INTO stored_files(id,user_id,object_key,size,sha256,created_at) SELECT ?1,?2,?3,?4,?5,?6 WHERE (SELECT COALESCE(SUM(size),0) FROM stored_files WHERE user_id=?2)+?4<=?7 ON CONFLICT(id) DO NOTHING').bind(id,user.id,'files/'+crypto.randomUUID(),size,sha256,now,quotaBytes).run();
  const row=await db.prepare('SELECT * FROM stored_files WHERE id=?').bind(id).first();
- if(!row)problem(`Seu espaço para arquivos grandes, de ${megabytes(quotaBytes)}, não comporta este arquivo. Exclua de vez os que não usa mais, inclusive na Lixeira, e tente de novo.`,413);
+ if(!row)problem('Não conseguimos guardar este arquivo agora. Escreva para contato@mentralife.com que a gente ajuda.',413);
  if(row.user_id!==user.id||row.sha256!==sha256||row.size!==size)problem('Este envio já foi usado para outro arquivo. Tente novamente.',409);
  const done=mime=>reply({fileId:id,fileSize:size,sha256,mime},201);
  if(row.status==='ready')return done(row.mime);

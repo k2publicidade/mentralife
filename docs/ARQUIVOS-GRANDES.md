@@ -17,7 +17,7 @@ Não há chave nova: o acesso é pelo binding.
 
 ## Limites
 
-Variáveis do Worker, sem mudar código: `FILES_MAX_MB` (padrão 10, máximo 50) e `FILES_QUOTA_MB` (padrão 100, por conta, contando a Lixeira). Telas mostram o valor em vigor. O texto dos Termos não muda sozinho.
+Variáveis do Worker, sem mudar código: `FILES_MAX_MB` (padrão 10, máximo 50) e `FILES_QUOTA_MB` (padrão 100, por conta, contando a Lixeira). As telas mostram só o tamanho máximo por arquivo. O teto por conta é uma proteção interna e não aparece no app; quem chega nele vê um aviso neutro com o e-mail de contato. O texto dos Termos não muda sozinho.
 
 ## Como funciona
 
