@@ -23,9 +23,12 @@ test('entrada: a frase vai para a área certa e o resto vira tarefa', () => {
   assert.equal(area('regar as plantas'), 'Tarefas');
 });
 
-test('entrada: não anuncia o Mentra Futuro enquanto ele não estiver liberado para clientes', () => {
-  assert.ok(!/futuro/i.test(page));
-  assert.ok(!/Mentra Futuro/.test(read('entrada.mjs').replace(/^\/\/.*$/gm, '')));
+test('entrada: mostra o Mentra Futuro com uma conta de exemplo que fecha', () => {
+  assert.match(page, /Mentra Futuro/);
+  assert.equal(entender('quero viajar em março')[1], 'Mentra Futuro');
+  // Geladeira de R$ 2.800, com R$ 1.500 guardados e R$ 600 de sobra por mês.
+  const paths = page.match(/<ol class="dx-out"[\s\S]*?<\/ol>/)[0];
+  for (const text of ['Faltam R$ 1.300', 'Esperar 3 meses', 'Sobram R$ 500']) assert.ok(paths.includes(text), text);
 });
 
 test('entrada: imagens usadas existem e o estilo está ligado por último', () => {
