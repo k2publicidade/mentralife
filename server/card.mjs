@@ -160,7 +160,9 @@ export async function cardUpdate(env,user,body,plans=[]){
  if(body?.authorizeRenewal!==true)problem('Autorize a cobrança automática para vincular o cartão.');
  const db=env.DB,sub=await db.prepare('SELECT status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();
  if(sub?.status==='active'&&sub.current_period_end==null)problem('Seu acesso foi liberado pela administração e não precisa de pagamento.',409);
- const active=sub?.status==='active'&&sub.current_period_end>Date.now(),plan=body?.plan===undefined?null:plans.find(p=>p.id===body.plan);
+ const plan=body?.plan===undefined?null:plans.find(p=>p.id===body.plan),paidUntil=sub?.status==='active'?Math.max(sub.current_period_end,Date.now()):Date.now();
+ // A compra de teste da administração cobra agora mesmo com acesso em dia: os dias somam ao fim atual e saem na devolução.
+ const active=!plan?.preview&&sub?.status==='active'&&sub.current_period_end>Date.now();
  if(!active&&!plan?.priceCents)problem('Escolha um plano disponível.');
  if(!active&&await db.prepare("SELECT 1 FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown')").bind(user.id).first())problem('Há um pagamento em andamento nesta conta. Aguarde a confirmação antes de usar o cartão.',409);
  const parsed=parseCard(body,user),{token}=await verifyCard(env,user,parsed),now=Date.now();
@@ -177,7 +179,7 @@ export async function cardUpdate(env,user,body,plans=[]){
  // Compra de teste da administração: uma cobrança só. O cron renovaria pelo preço antigo.
  if(plan.preview)await db.prepare('UPDATE subscriptions SET auto_renew=0,renewal_next_at=NULL WHERE user_id=?').bind(user.id).run();
  const after=await db.prepare('SELECT status,current_period_end,renewal_error FROM subscriptions WHERE user_id=?').bind(user.id).first();
- const paid=after.status==='active'&&after.current_period_end>now;
+ const paid=after.status==='active'&&after.current_period_end>Math.max(now,paidUntil);
  if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o ou pague com PIX.',402);
  return {card:parsed.view,charged:paid,pending:!paid};
 }

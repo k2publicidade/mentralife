@@ -171,3 +171,14 @@ test('prévia dos preços novos: só a administração vê e paga, em parcelas, 
  await cardRenewals(env,sub.current_period_end+1);assert.equal(calls.filter(c=>c.body?.card?.token).length,1,'não renova');
  const back=await call('six7pay/withdraw',{confirm:true},admin.cookie);assert.equal(back.status,200);assert.equal(back.body.status,'refunded');assert.equal(back.body.amount,58800);
 });
+
+test('prévia: com acesso em dia, a administração também paga agora, e a devolução volta ao fim anterior',async t=>{
+ const {DB,call,signup}=setup(t),admin=await signup('adm2@example.test'),calls=six7pay(t),end=Date.now()+29*DAY;
+ DB.sql.prepare("UPDATE users SET role='admin' WHERE id=?").run(admin.id);
+ DB.sql.prepare("UPDATE subscriptions SET plan='essencial',status='active',current_period_end=? WHERE user_id=?").run(end,admin.id);
+ const paid=await call('card',form({plan:'plus'}),admin.cookie);assert.equal(paid.status,200,JSON.stringify(paid.body));assert.equal(paid.body.charged,true);
+ const charge=calls.filter(c=>c.body?.card?.token);assert.equal(charge.length,1);assert.equal(charge[0].body.amount,19500);assert.equal(charge[0].body.installments,3);
+ const sub=()=>DB.sql.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(admin.id);
+ assert.equal(sub().auto_renew,0);assert.equal(sub().current_period_end,end+90*DAY);
+ assert.equal((await call('six7pay/withdraw',{confirm:true},admin.cookie)).body.status,'refunded');assert.equal(sub().current_period_end,end);assert.equal(sub().status,'active');
+});
