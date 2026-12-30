@@ -24,7 +24,9 @@ test('hosting validates configuration, keeps development unchanged, and permits 
 });
 test('deployment requires distinct HTTPS origins and rejects credentials, paths and missing shared secret',()=>{
  const company={legalName:'Empresa Teste Ltda',cnpj:'00.000.000/0001-00',address:'Rua Teste, 1, São Paulo/SP, 01000-000',email:'contato@example.test',phone:'(11) 0000-0000',supportHours:'Seg. a sex., 9h às 18h'};
- assert.deepEqual(vercelEnvironment({...env,MENTRA_WORKER_ORIGIN:backend},company),{workerOrigin:backend,publicOrigin:origin});
+ assert.deepEqual(vercelEnvironment({...env,MENTRA_WORKER_ORIGIN:backend},company,{}),{workerOrigin:backend,publicOrigin:origin});
+ // Termos em rascunho também seguram a publicação.
+ assert.throws(()=>vercelEnvironment({...env,MENTRA_WORKER_ORIGIN:backend},company,{termsDraft:true}),/rascunho/);
  // Decreto 7.962/2013: sem a identificação completa da empresa, o site não é publicado (salvo rascunho explícito).
  assert.throws(()=>vercelEnvironment({...env,MENTRA_WORKER_ORIGIN:backend},{...company,cnpj:''}),/CNPJ/);
  assert.deepEqual(vercelEnvironment({...env,MENTRA_WORKER_ORIGIN:backend,MENTRA_ALLOW_LEGAL_DRAFT:'1'},{...company,cnpj:''}),{workerOrigin:backend,publicOrigin:origin});

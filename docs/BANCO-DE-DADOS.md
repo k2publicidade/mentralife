@@ -12,7 +12,7 @@ Atualizado em 12/11/2026 (auditoria antes da fase de testes). Banco: Cloudflare 
 | --- | --- | --- | --- |
 | Agenda, tarefas, finanças (contas, lançamentos, a pagar/receber, orçamentos), documentos, saúde, Impulso, Momentos, conversas, planilha | `user_states` (+ `user_state_chunks` quando passa do limite de linha) | `user_id` (1 linha por conta) | Documento JSON da conta, com `revision` para evitar sobrescrita entre aparelhos |
 | Conta e login | `users`, `sessions` | `id` / `token_hash` | Senha com PBKDF2 + sal; sessão guarda só o hash do token |
-| Plano e uso de IA | `subscriptions`, `ai_usage`, `ai_requests` | `user_id` | `ai_requests` evita duplicar ações da IA quando o pedido é reenviado |
+| Plano e uso de IA | `subscriptions`, `ai_usage`, `plan_usage`, `ai_requests` | `user_id` | `plan_usage` conta, por período, as respostas no app e no WhatsApp. `ai_requests` evita duplicar ações da IA quando o pedido é reenviado |
 | Integrações | `whatsapp_links`, `integration_inbox`, `calendar_connections`, `push_subscriptions`, `native_push_devices`, `reminder_settings`, `reminder_jobs`, `audio_requests` | `user_id` | Credenciais do Google ficam cifradas |
 | Compartilhamento de documentos | `document_shares` | `owner_id` + `recipient_id` | Link expira e pode ser revogado |
 | Feedback dos testers | `feedback` | `user_id` | Novo em 0013; só administradores leem a caixa geral |

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {integrationDB} from './fixtures/integration-db.mjs';
 import {chat} from '../server/chat.mjs';
 import {prepareActions} from '../server/ai-actions.mjs';
+import {transcribeAudio} from '../server/audio.mjs';
 import {accountState} from '../dist/account-state.mjs';
 import {dateInZone} from '../dist/time.mjs';
 
@@ -28,4 +29,11 @@ test('cumprimento: a IA sabe que é cliente e o primeiro nome, sem levar símbol
  const c=await setup();await c.ask([{role:'user',content:'oi'}],()=>reply({content:'Oi, Ana!'}));
  const system=c.bodies[0].messages[0].content;assert.match(system,/já é cliente, com conta ativa, e se chama Ana\./);assert.match(system,/Nunca pergunte se quer conhecer/);assert.doesNotMatch(system,/<b>/);
  c.env.DB.sql.close();
+});
+
+test('áudio: se o modelo novo falhar, o anterior atende sem gastar outra tentativa',async()=>{
+ const DB=database(),bytes=new Uint8Array(64),models=[];bytes.set(new TextEncoder().encode('OggS'));
+ const AI={run:async(model,input)=>{models.push(model);if(/turbo/.test(model))throw Error('formato');assert.deepEqual(input.audio,Array.from(bytes));return {text:'gastei 80 na farmácia'};}};
+ assert.equal((await transcribeAudio({DB,AI},'a',bytes,'audio/ogg; codecs=opus')).text,'gastei 80 na farmácia');assert.deepEqual(models,['@cf/openai/whisper-large-v3-turbo','@cf/openai/whisper']);
+ assert.equal(DB.sql.prepare('SELECT attempts FROM audio_requests').get().attempts,1);DB.sql.close();
 });

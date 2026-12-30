@@ -90,6 +90,47 @@ function overlayMarkup(id, href) {
  </svg>`;
 }
 
+// Página de entrada: quadros pintados a partir do próprio PNG (assets/viva): a pálpebra real desce com os cílios e os
+// cantos da boca sobem. Caixa de cada recorte no sistema de coordenadas do PNG (1254 × 1254).
+const PASTA = 'assets/viva/';
+const OLHOS = {esq: [482, 604, 241, 136], dir: [856, 604, 188, 136]};
+const BOCA = [610, 905, 316, 157];
+const PISCADAS = [2, 5.4, 8.5, 8.9]; // segundos dentro do ciclo
+const SORRISO = [3.2, 4.2, 6.2, 7.3]; // começa, chega, começa a sair, some
+/** Quadro da pálpebra ao longo de uma piscada: 0 aberto, 3 fechado. */
+const FECHAR = [[0, 1], [.035, 2], [.07, 3], [.13, 2], [.18, 1], [.23, 0]];
+
+const quadro = (nome, [x, y, w, h], dentro) => `<image href="${PASTA}${nome}.webp" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="0">${dentro}</image>`;
+const troca = (tempos, valores, dur, extra) => `<animate attributeName="opacity" calcMode="discrete" dur="${dur}s" keyTimes="${tempos.join(';')}" values="${valores.join(';')}" ${extra}/>`;
+
+function olho(lado) {
+  return [1, 2, 3].map(k => {
+    const tempos = [0], valores = [0];
+    for (const t of PISCADAS) for (const [d, q] of FECHAR) { tempos.push(((t + d) / LOOP).toFixed(4)); valores.push(q === k ? 1 : 0); }
+    // A piscadinha é só do olho direito, quando a pessoa passa o mouse ou toca no rosto.
+    const pisca = lado === 'dir' ? troca([0, .06, .12, .62, .74, .88], [1, 2, 3, 2, 1, 0].map(q => q === k ? 1 : 0), .6, 'data-wink begin="indefinite" fill="remove"') : '';
+    return quadro(`${lado}-${k}`, OLHOS[lado], troca(tempos, valores, LOOP, 'repeatCount="indefinite"') + pisca);
+  }).join('');
+}
+// Cada quadro do sorriso entra por cima do anterior; quando assume, o de baixo sai. Assim nunca há
+// mais de dois recortes sobrepostos, e as bordas não somam um contorno na pele.
+function boca() {
+  const curva = (k, a, b, c, d) => {
+    const e = .0002, sobe = i => a + (b - a) * i / 4, desce = i => d - (d - c) * i / 4;
+    const p = [[0, 0], [sobe(k - 1), 0], [sobe(k), 1]];
+    if (k < 4) p.push([sobe(k + 1), 1], [sobe(k + 1) + e, 0], [desce(k + 1) - e, 0], [desce(k + 1), 1]);
+    p.push([desce(k), 1], [desce(k - 1), 0]);
+    if (p.at(-1)[0] < 1) p.push([1, 0]);
+    return `keyTimes="${p.map(x => x[0].toFixed(4)).join(';')}" values="${p.map(x => x[1]).join(';')}"`;
+  };
+  return [1, 2, 3, 4].map(k => quadro(`boca-${k}`, BOCA,
+    `<animate attributeName="opacity" dur="${LOOP}s" repeatCount="indefinite" ${curva(k, ...SORRISO.map(t => t / LOOP))}/>`
+    + `<animate data-wink attributeName="opacity" begin="indefinite" dur="1.4s" fill="remove" ${curva(k, 0, .3, .7, 1)}/>`)).join('');
+}
+export function quadrosMarkup(id) {
+  return `<svg class="mentra-alive" data-face="${id}" viewBox="0 0 ${SIZE} ${SIZE}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">${boca()}${olho('esq')}${olho('dir')}</svg>`;
+}
+
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const live = new Map();
 
@@ -130,7 +171,7 @@ function enhance(img) {
   if (!parent || img.offsetWidth < MIN_SIZE) return;
   const id = `mentra-alive-${++counter}`;
   const holder = document.createElement('div');
-  holder.innerHTML = overlayMarkup(id, img.getAttribute('src'));
+  holder.innerHTML = img.closest('.nova-site,.gp') ? quadrosMarkup(id) : overlayMarkup(id, img.getAttribute('src'));
   const svg = holder.firstElementChild;
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
   img.after(svg);

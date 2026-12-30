@@ -19,7 +19,7 @@ export async function recordConsent(db,userId,kind,granted){
  * reenvie a cópia antiga sem revisão.
  */
 export async function eraseAccountData(db,userId,currentSessionHash=null){
- const byUser=['user_state_chunks','user_states','integration_inbox','audio_requests','reminder_jobs','reminder_settings','ai_requests','feedback','push_subscriptions','native_push_devices','calendar_connections','calendar_oauth','whatsapp_links','whatsapp_link_codes','whatsapp_jobs'];
+ const byUser=['user_state_chunks','user_states','integration_inbox','audio_requests','reminder_jobs','reminder_settings','ai_requests','feedback','push_subscriptions','native_push_devices','calendar_connections','calendar_oauth','whatsapp_links','whatsapp_link_codes','whatsapp_jobs','future_simulations'];
  await db.batch([
   ...byUser.map(table=>db.prepare(`DELETE FROM ${table} WHERE user_id=?`).bind(userId)),
   db.prepare('DELETE FROM document_shares WHERE owner_id=?').bind(userId),
@@ -42,7 +42,7 @@ export async function deleteAccount(db,user,{waitOpenPix=true}={}){
  const results=await db.batch([
   db.prepare(`INSERT OR IGNORE INTO retained_payments(id,former_user_id,name,email,source,record,occurred_at,retained_at,delete_after)
    SELECT 'six7pay_order:'||o.id,o.user_id,u.name,u.email,'six7pay_order',
-    json_object('order',o.id,'plan',o.plan,'amount',o.amount,'days',o.days,'promotional',o.promotional,'status',o.status,'created_at',o.created_at,'paid_at',o.paid_at,'refunded_at',o.refunded_at,'refund_amount',o.refund_amount,'transaction_id',o.transaction_id,'terms_version',o.terms_version),
+    json_object('order',o.id,'plan',COALESCE(o.offer,o.plan),'amount',o.amount,'days',o.days,'promotional',o.promotional,'status',o.status,'created_at',o.created_at,'paid_at',o.paid_at,'refunded_at',o.refunded_at,'refund_amount',o.refund_amount,'transaction_id',o.transaction_id,'terms_version',o.terms_version),
     COALESCE(o.paid_at,o.created_at),?2,${deleteAfter('COALESCE(o.paid_at,o.created_at)')}
    FROM six7pay_orders o JOIN users u ON u.id=o.user_id
    WHERE o.user_id=?1 AND (o.paid_at IS NOT NULL OR o.status IN ('paid','refunded')) ${guard}`).bind(user.id,now),

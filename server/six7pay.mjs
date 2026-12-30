@@ -1,5 +1,5 @@
 import {problem,randomCode} from './integration-utils.mjs';
-import {chargeFor,promoEligible} from './catalog.mjs';
+import {loadPlans,planOf} from './catalog.mjs';
 
 // Six7Pay (Paytime) PIX checkout. The API has no payment link and no webhook yet,
 // so the Worker creates the PIX, shows the code in the app and polls the status.
@@ -7,7 +7,7 @@ const minute=60000,hour=60*minute,day=24*hour;
 const BASE='https://painel.six7pay.com.br';
 const OPEN=['creating','pending','unknown'];
 const PAID=['PAID','APPROVED'];
-const CLOSED=['CANCELED','CANCELLED','EXPIRED','FAILED','ABANDONED','REFUSED','UPSTREAM_ERROR'];
+const CLOSED=['DENIED','REJECTED','CANCELED','CANCELLED','EXPIRED','FAILED','ABANDONED','REFUSED','UPSTREAM_ERROR'];
 
 export const six7payReady=env=>Boolean(env.SIX7PAY_API_KEY);
 // The key alone keeps reconciliation running; SIX7PAY_CHECKOUT=on also shows the purchase button.
@@ -42,6 +42,20 @@ async function call(env,method,path,body,idempotencyKey){
  return {status:res.status,data};
 }
 
+// Estorno integral. O pedido só com amount foi recusado pela validação da Six7Pay (30/12/2026); a Paytime documenta
+// use_account (usar o saldo da conta se o valor já foi repassado). Só VALIDATION_ERROR, em que nada foi executado, leva
+// ao formato seguinte; qualquer outra resposta encerra. A chave de idempotência muda com o corpo e é fixa por formato.
+async function reverse(env,tx,amount,key){
+ const bodies=[{use_account:true},{amount},{amount,use_account:true}];let result;
+ for(let i=0;i<bodies.length;i++){
+  result=await call(env,'POST',`/paytime/transactions/${encodeURIComponent(tx)}/reversal`,bodies[i],i?key+'-'+i:key+'-conta');
+  if(result.status!==400&&result.status!==422||result.data?.error?.code!=='VALIDATION_ERROR')break;
+  let detail='';try{detail=JSON.stringify([result.data.error.message,result.data.error.details]);}catch{}
+  console.warn('six7pay_reversal_invalid',{fields:Object.keys(bodies[i]).join(','),detail:detail.replace(/\d[\d .-]{2,}\d/g,'#').slice(0,400)});
+ }
+ return result;
+}
+
 function find(value,test,depth=0){
  if(value==null||depth>5)return;
  if(typeof value==='string')return test(value)?value:undefined;
@@ -65,7 +79,7 @@ function qrImage(data){
 const reference=order=>'mentra-'+order.id;
 // Orders created before periods existed granted 30 days.
 const daysOf=order=>Number.isInteger(order.days)&&order.days>0?order.days:30;
-const view=order=>order&&{id:order.id,plan:order.plan,amount:order.amount,days:daysOf(order),promotional:Boolean(order.promotional),
+const view=order=>order&&{id:order.id,plan:order.offer||order.plan,amount:order.amount,days:daysOf(order),promotional:Boolean(order.promotional),
  status:order.status==='creating'?'unknown':order.status,pixCode:order.pix_code||null,qrImage:order.qr_image||null,paidAt:order.paid_at||null};
 const load=(db,id)=>db.prepare('SELECT * FROM six7pay_orders WHERE id=?').bind(id).first();
 const close=(db,id,status)=>db.prepare(`UPDATE six7pay_orders SET status=? WHERE id=? AND status IN ('creating','pending','unknown')`).bind(status,id).run();
@@ -80,9 +94,10 @@ async function saveQr(env,order,data){
 async function activate(db,order,now){
  const id='six7pay:'+order.transaction_id;
  await db.batch([
-  db.prepare(`UPDATE subscriptions SET plan=?,current_period_end=CASE WHEN status='active' THEN MAX(COALESCE(current_period_end,0),?) ELSE ? END+?,status='active'
+  db.prepare(`UPDATE subscriptions SET plan=?,offer=?,renewal_offer=CASE WHEN renewal_offer=? THEN NULL ELSE renewal_offer END,
+   current_period_end=CASE WHEN status='active' THEN MAX(COALESCE(current_period_end,0),?) ELSE ? END+?,status='active'
    WHERE user_id=? AND (status!='active' OR current_period_end IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM payment_events WHERE event_id=?)`)
-   .bind(order.plan,now,now,daysOf(order)*day,order.user_id,id),
+   .bind(order.plan,order.offer??null,order.offer??null,now,now,daysOf(order)*day,order.user_id,id),
   db.prepare(`INSERT OR IGNORE INTO payment_events(event_id,user_id,payload,created_at)
    SELECT ?,?,json_object('provider','six7pay','order',?,'transaction',?,'status','PAID','amount',CAST(? AS INTEGER),'days',CAST(? AS INTEGER),'promotional',CAST(? AS INTEGER),'periodEnd',current_period_end),? FROM subscriptions WHERE user_id=?`)
    .bind(id,order.user_id,order.id,order.transaction_id,order.amount,daysOf(order),order.promotional?1:0,now,order.user_id),
@@ -121,31 +136,37 @@ async function refresh(env,order,minGap=10000){
  if(PAID.includes(status)){
   if(amount!==undefined&&amount!==order.amount){console.warn('six7pay_amount_mismatch',{order:order.id});return order;}
   await activate(db,order,now);
- }else if(CLOSED.includes(status))await close(db,order.id,'canceled');
+ }else if(CLOSED.includes(status)){
+  await close(db,order.id,'canceled');
+  if(order.method==='card')await db.prepare("UPDATE subscriptions SET renewal_error='Cartão recusado.' WHERE user_id=? AND (renewal_error LIKE 'Cobrança em análise%' OR renewal_error LIKE 'A operadora não respondeu%')").bind(order.user_id).run();
+ }
  else if(!order.pix_code&&!order.qr_image)await saveQr(env,order,result.data);
  return load(db,order.id);
 }
 
-// The server alone decides the amount: regular price, or the promotional one for a first payment.
-// Amount, days and the promotional flag are stored in the order, so confirming it later grants
-// exactly what was sold even if the catalog changes in the meantime.
-export async function six7payCheckout(env,user,plan,{termsVersion=null}={}){
+// The server alone decides the amount. Amount, days and offer are stored in the order, so confirming it
+// later grants exactly what was sold even if the catalog changes in the meantime.
+export async function six7payCheckout(env,user,plan,{termsVersion=null,plans}={}){
  if(!six7payConfigured(env))problem('Pagamento indisponível no momento.',503);
- if(!plan?.priceCents)problem('Este plano ainda não está disponível para compra.');
+ if(!plan?.priceCents||!plan.onSale)problem('Este plano ainda não está disponível para compra.');
  const {DB:db}=env,now=Date.now(),id=randomCode().slice(0,24);
- const {chargeCents,promotional}=chargeFor(plan,await promoEligible(db,user.id));
+ const sub=await db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first();
+ // O pagamento soma dias ao período atual: só no mesmo plano (ou no teste grátis), para não mudar os dias já pagos.
+ if(sub?.status==='active'&&sub.current_period_end>now){
+  const catalog=plans||(await loadPlans(db)).plans,current=planOf(catalog,sub);
+  const inTrial=sub.offer&&sub.trial_ends_at>now&&sub.current_period_end<=sub.trial_ends_at;
+  if(!inTrial&&current?.tier!==plan.tier)problem(`O plano atual desta conta vai até ${new Date(sub.current_period_end).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})}. Com cartão, você já deixa a troca marcada para essa data; com PIX, pague o novo plano quando ele terminar.`,409);
+ }
  // Early renewal is allowed; only accounts granted access with no end date cannot buy.
- const claim=await db.prepare(`INSERT INTO six7pay_orders(id,user_id,plan,amount,days,promotional,created_at,expires_at,terms_version)
-  SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM subscriptions WHERE user_id=? AND (status!='active' OR current_period_end IS NOT NULL))
+ const claim=await db.prepare(`INSERT INTO six7pay_orders(id,user_id,plan,offer,amount,days,promotional,created_at,expires_at,terms_version)
+  SELECT ?,?,?,?,?,?,0,?,?,? WHERE EXISTS(SELECT 1 FROM subscriptions WHERE user_id=? AND (status!='active' OR current_period_end IS NOT NULL))
   AND NOT EXISTS(SELECT 1 FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown') AND expires_at>?)
-  AND (?=0 OR NOT EXISTS(SELECT 1 FROM six7pay_orders WHERE user_id=? AND (status='paid' OR paid_at IS NOT NULL)))
-  RETURNING *`).bind(id,user.id,plan.id,chargeCents,plan.days,promotional?1:0,now,now+hour,termsVersion,user.id,user.id,now,promotional?1:0,user.id).first();
+  RETURNING *`).bind(id,user.id,plan.plan,plan.id,plan.priceCents,plan.days,now,now+hour,termsVersion,user.id,user.id,now).first();
  if(!claim){
   const open=await db.prepare(`SELECT * FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown') AND expires_at>? ORDER BY created_at DESC`).bind(user.id,now).first();
-  if(open?.plan===plan.id&&(open.amount!==chargeCents||daysOf(open)!==plan.days))problem('O preço deste plano mudou. Aguarde alguns minutos para gerar uma nova cobrança.',409);
-  if(open?.plan===plan.id)return {order:view(await refresh(env,open))};
+  if(open?.offer===plan.id&&(open.amount!==plan.priceCents||daysOf(open)!==plan.days))problem('O preço deste plano mudou. Aguarde alguns minutos para gerar uma nova cobrança.',409);
+  if(open?.offer===plan.id)return {order:view(await refresh(env,open))};
   if(open)problem('Você já tem um PIX em aberto para outro plano. Pague-o ou aguarde alguns minutos.',409);
-  const sub=await db.prepare('SELECT status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();
   problem(sub?.status==='active'&&sub.current_period_end==null?'Seu acesso foi liberado pela administração e não precisa de pagamento.':'O valor desta cobrança mudou. Atualize a página e tente novamente.',409);
  }
  // Idempotency-Key makes an accidental repeat return the original charge instead of a second one.
@@ -202,7 +223,7 @@ async function refundOrder(env,order,source){
  const {DB:db}=env;
  if(order.status!=='paid'||!order.transaction_id)problem('Só um pagamento confirmado pode ser estornado.',409);
  if(order.refunded_at)problem('Este pagamento já foi estornado.',409);
- const result=await call(env,'POST',`/paytime/transactions/${encodeURIComponent(order.transaction_id)}/reversal`,{amount:order.amount},'estorno-'+order.id);
+ const result=await reverse(env,order.transaction_id,order.amount,'estorno-'+order.id);
  if(result.status===0||result.status===202||result.status>=500)
   problem('A Six7Pay não confirmou o estorno agora. Tente de novo: a repetição não gera um segundo estorno.',502);
  if(result.status>=400){
@@ -257,7 +278,7 @@ export async function six7payWithdraw(env,user,now=Date.now()){
 
 export async function six7payAdminList(env){
  const {DB:db}=env;
- const items=(await db.prepare(`SELECT o.id,o.plan,o.amount,o.days,o.promotional,o.status,o.created_at,o.paid_at,o.refunded_at,o.refund_amount,o.transaction_id,u.name,u.email,w.id AS withdrawal_id,w.status AS withdrawal_status,w.requested_at AS withdrawal_requested_at
+ const items=(await db.prepare(`SELECT o.id,COALESCE(o.offer,o.plan) AS plan,o.amount,o.days,o.promotional,o.status,o.created_at,o.paid_at,o.refunded_at,o.refund_amount,o.transaction_id,u.name,u.email,w.id AS withdrawal_id,w.status AS withdrawal_status,w.requested_at AS withdrawal_requested_at
   FROM six7pay_orders o LEFT JOIN users u ON u.id=o.user_id LEFT JOIN withdrawal_requests w ON w.order_id=o.id ORDER BY o.created_at DESC LIMIT 100`).all()).results;
  let balance=null;
  if(six7payReady(env)){const b=await call(env,'GET','/paytime/establishments/balance');if(b.status===200&&Number.isInteger(b.data?.balance))balance={available:b.data.balance,blocked:b.data.blocked_balance??0,total:b.data.total_balance??b.data.balance};}
@@ -279,7 +300,7 @@ async function watchRefunds(env,now){
 export async function six7payReconcile(env){
  if(!six7payReady(env))return;
  const {DB:db}=env,now=Date.now();
- await db.prepare(`UPDATE six7pay_orders SET status='canceled' WHERE status IN ('creating','pending','unknown') AND created_at<?`).bind(now-8*hour).run();
+ await db.prepare(`UPDATE six7pay_orders SET status='canceled' WHERE status IN ('creating','pending','unknown') AND created_at<CASE WHEN method='card' THEN ? ELSE ? END`).bind(now-7*day,now-8*hour).run();
  // Recent orders every 30 s, older ones every 5 min, at most 10 upstream lookups per run.
  const rows=(await db.prepare(`SELECT * FROM six7pay_orders WHERE status IN ('creating','pending','unknown')
   AND (checked_at IS NULL OR checked_at<CASE WHEN created_at>? THEN ? ELSE ? END) ORDER BY COALESCE(checked_at,0) LIMIT 10`)
@@ -289,4 +310,4 @@ export async function six7payReconcile(env){
 }
 
 // Usado pela cobrança no cartão (server/card.mjs): mesma chamada, conferência e ativação do PIX.
-export const six7payInternals={call,statusOf,transactionId,amountOf,establishmentOf,activate,refresh,load,daysOf,reference,validId,PAID,CLOSED,OPEN};
+export const six7payInternals={call,reverse,statusOf,transactionId,amountOf,establishmentOf,activate,refresh,load,daysOf,reference,validId,PAID,CLOSED,OPEN};

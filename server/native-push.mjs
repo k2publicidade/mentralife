@@ -1,6 +1,7 @@
 import {readState} from './state.mjs';
 import {activeAccount,digest,integrationBody,problem,response} from './integration-utils.mjs';
 import {reminderPlan,isQuietTime} from './reminder-plan.mjs';
+import {loadTrial} from './trial.mjs';
 import {reconcileReminders,retryAfter} from './push.mjs';
 import {nativePushConfigured,sendNativePush} from './native-push-provider.mjs';
 
@@ -43,10 +44,10 @@ export async function processNativePush(env,{now=Date.now(),limit=30,deliver=sen
    const settings=await db.prepare('SELECT enabled,settings FROM reminder_settings WHERE user_id=?').bind(row.user_id).first();
    const device=await db.prepare('SELECT id FROM native_push_devices WHERE id=? AND user_id=? AND token=?').bind(row.device_id,row.user_id,row.token).first();
    if(!settings?.enabled||!device||!await activeAccount(db,row.user_id)){await finish('cancelled');continue;}
-   const preferences=JSON.parse(settings.settings),current=await readState(db,row.user_id);let live=false;
-   for(const candidate of reminderPlan(current.data,preferences,now))if(await digest(row.user_id+':'+candidate.key)===row.job_id){live=true;break;}
+   const preferences=JSON.parse(settings.settings),current=await readState(db,row.user_id);let live=false,text=null,url=row.url;
+   for(const candidate of reminderPlan(current.data,preferences,now,await loadTrial(env,row.user_id,now)))if(await digest(row.user_id+':'+candidate.key)===row.job_id){live=true;text=candidate.body||null;url=candidate.url;break;}
    if(!live||isQuietTime(preferences,now+Math.max(0,Date.now()-started))){await finish('cancelled');continue;}
-   const {response:sent,unregistered}=await deliver(env,row,{url:row.url,tag:row.job_id});
+   const {response:sent,unregistered}=await deliver(env,row,{url,tag:row.job_id,...(text?{body:text}:{})});
    if(unregistered){await db.prepare('DELETE FROM native_push_devices WHERE id=? AND user_id=?').bind(row.device_id,row.user_id).run();continue;}
    if(sent.ok){accepted++;await finish('accepted',sent.status);}
    else{const retry=(sent.status===429||sent.status>=500)&&row.attempts+1<5;await finish(retry?'pending':'failed',sent.status,Math.max(now+60000*2**row.attempts,retryAfter(sent.headers.get('retry-after'),now)));}

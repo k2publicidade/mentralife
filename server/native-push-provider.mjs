@@ -28,11 +28,11 @@ async function firebaseAuthorization(env,fetcher,now){
 }
 export async function sendNativePush(env,device,payload,{fetcher=fetch,now=Date.now()}={}){
  if(!nativePushConfigured(env,device.platform))throw Error('Provedor nativo não configurado.');
- if(!/^\/#\/(vida\/(agenda|tarefas)|arquivos\/(documentos|contratos|garantias)|momentos\/(morning|afternoon|night))$/.test(payload.url)||!/^[a-f0-9]{64}$/.test(payload.tag))throw Error('Destino do aviso inválido.');
- const title='Mentra Life',body='Você tem um lembrete na sua conta.';
+ if(!/^\/#\/(vida\/(agenda|tarefas)|arquivos\/(documentos|contratos|garantias)|momentos\/(morning|afternoon|night|dia)|mentra)$/.test(payload.url)||!/^[a-f0-9]{64}$/.test(payload.tag))throw Error('Destino do aviso inválido.');
+ const title='Mentra Life',daily=['/#/momentos/dia','/#/mentra'].includes(payload.url),body=daily&&payload.body||'Você tem um lembrete na sua conta.',ttl=daily?21600:300;
  if(device.platform==='android'){
   const account=firebaseAccount(env),token=await firebaseAuthorization(env,fetcher,now);
-  const response=await fetcher(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message:{token:device.token,notification:{title,body},data:{url:payload.url,tag:payload.tag},android:{ttl:'300s',collapse_key:payload.tag,notification:{channel_id:'mentra-reminders',tag:payload.tag}}}}),redirect:'manual',signal:AbortSignal.timeout(15000)});
+  const response=await fetcher(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message:{token:device.token,notification:{title,body},data:{url:payload.url,tag:payload.tag},android:{ttl:ttl+'s',collapse_key:payload.tag,notification:{channel_id:'mentra-reminders',tag:payload.tag}}}}),redirect:'manual',signal:AbortSignal.timeout(15000)});
   let unregistered=false;if(response.status===404){try{const error=await response.clone().json();unregistered=error.error?.details?.some(detail=>detail.errorCode==='UNREGISTERED')===true;}catch{}}
   if(response.status===401)authorization=null;
   return {response,unregistered};
@@ -41,7 +41,7 @@ export async function sendNativePush(env,device,payload,{fetcher=fetch,now=Date.
  if(appleAuthorization?.credential!==credential||appleAuthorization.expires<=now)appleAuthorization={credential,expires:now+45*60000,token:await jwt({alg:'ES256',kid:env.APNS_KEY_ID},{iss:env.APNS_TEAM_ID,iat:Math.floor(now/1000)},env.APNS_PRIVATE_KEY,{name:'ECDSA',namedCurve:'P-256'})};
  const bearer=appleAuthorization.token;
  const host=env.APNS_ENVIRONMENT==='sandbox'?'api.sandbox.push.apple.com':'api.push.apple.com';
- const response=await fetcher(`https://${host}/3/device/${device.token}`,{method:'POST',headers:{authorization:'bearer '+bearer,'apns-topic':env.APNS_TOPIC,'apns-push-type':'alert','apns-priority':'10','apns-expiration':String(Math.floor(now/1000)+300),'apns-collapse-id':payload.tag,'Content-Type':'application/json'},body:JSON.stringify({aps:{alert:{title,body}},url:payload.url,tag:payload.tag}),redirect:'manual',signal:AbortSignal.timeout(15000)});
+ const response=await fetcher(`https://${host}/3/device/${device.token}`,{method:'POST',headers:{authorization:'bearer '+bearer,'apns-topic':env.APNS_TOPIC,'apns-push-type':'alert','apns-priority':'10','apns-expiration':String(Math.floor(now/1000)+ttl),'apns-collapse-id':payload.tag,'Content-Type':'application/json'},body:JSON.stringify({aps:{alert:{title,body}},url:payload.url,tag:payload.tag}),redirect:'manual',signal:AbortSignal.timeout(15000)});
  let unregistered=response.status===410;
  if(response.status===400){try{unregistered=['BadDeviceToken','DeviceTokenNotForTopic'].includes((await response.clone().json()).reason);}catch{}}
  return {response,unregistered};

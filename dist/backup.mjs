@@ -3,6 +3,7 @@ import {accountState} from './account-state.mjs';
 import {healthState} from './health-core.mjs';
 import {validCalendarDate} from './organizer.mjs';
 import {validTimeZone} from './time.mjs';
+import {futureState} from './future-core.mjs';
 export function accountRecoveryJson(snapshot,user){
  if(!snapshot||!Object.hasOwn(snapshot,'data')||!Number.isInteger(snapshot.revision)||snapshot.revision<0||typeof user?.id!=='string'||!user.id)throw Error('Não foi possível preparar a cópia desta conta.');
  if(new TextEncoder().encode(JSON.stringify(snapshot.data)).length>5000000)throw Error('O conteúdo excede os 5 MB da conta.');
@@ -28,6 +29,7 @@ export async function parseAccountBackup(raw,user){
  for(const row of data.journeys)if(!text(row.title)||!text(row.goal)||!Array.isArray(row.steps)||row.steps.some(step=>!step||!text(step.id)||!/^[a-zA-Z0-9_-]{1,120}$/.test(step.id)||!text(step.title)||!text(step.description)||!['todo','doing','done'].includes(step.status)))throw Error('Plano inválido na cópia.');
  for(const m of data.messages)if(!m||!['user','assistant'].includes(m.role)||typeof m.text!=='string'||m.route&&! /^[a-z0-9/_-]+$/i.test(m.route))throw Error('Conversa inválida na cópia.');
  if(healthState(data).readOnly)throw Error('Os registros de saúde desta cópia precisam de revisão.');
+ if(data.future!==undefined){data.future=futureState(data);if([...data.future.simulations,...data.future.plans].some(row=>!/^[a-zA-Z0-9_-]{1,120}$/.test(row.id)))throw Error('Simulação ou plano inválido na cópia.');}
  for(const doc of data.documents)for(const key of ['fileData','pdfData']){
   const encoded=doc[key];if(encoded===undefined||encoded===null||encoded==='')continue;
   try{

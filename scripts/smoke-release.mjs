@@ -4,10 +4,10 @@ export function releaseOrigin(value){let u;try{u=new URL(value);}catch{throw Err
 export async function smokeRelease(origin,{fetcher=fetch}={}){
  const base=releaseOrigin(origin),checks=[];const add=(id,ok)=>checks.push({id,ok:Boolean(ok)});
  const get=async path=>fetcher(base+path,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),headers:{Accept:path.startsWith('/api/')?'application/json':'text/html'}});
- for(const [path,id,expected]of [['/','public_page',200],['/api/health','schema',200],['/api/plans','three_plans',200],['/api/state','private_state',401],['/api/admin/users','private_admin',401],['/api/calendar','private_calendar',401],['/api/document-shares','private_documents',401],['/downloads/mentra-life-codigo-fonte.zip','source_not_public',404],['/handoff/mentra-handoff.json','handoff_not_public',404]]){
+ for(const [path,id,expected]of [['/','public_page',200],['/api/health','schema',200],['/api/plans','plans_on_sale',200],['/api/state','private_state',401],['/api/admin/users','private_admin',401],['/api/calendar','private_calendar',401],['/api/document-shares','private_documents',401],['/downloads/mentra-life-codigo-fonte.zip','source_not_public',404],['/handoff/mentra-handoff.json','handoff_not_public',404]]){
   try{const response=await get(path);let ok=response.status===expected;
    if(path==='/api/health'){const b=await response.json();ok&&=b.status==='ok'&&b.checks?.database==='ok';}
-   if(path==='/api/plans'){const b=await response.json();ok&&=Array.isArray(b.plans)&&b.plans.length===3&&new Set(b.plans.map(p=>p.id)).size===3&&b.paymentsConfigured===false;}
+   if(path==='/api/plans'){const b=await response.json();ok&&=Array.isArray(b.plans)&&b.plans.length>0&&new Set(b.plans.map(p=>p.id)).size===b.plans.length&&b.plans.every(p=>p.onSale&&p.priceCents>0)&&b.paymentsConfigured===false;}
    if(path.startsWith('/api/'))ok&&=/no-store/.test(response.headers.get('cache-control')||'');
    add(id,ok);if(response.body&&!response.bodyUsed)await response.body.cancel();
   }catch{add(id,false);}
