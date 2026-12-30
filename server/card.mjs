@@ -1,4 +1,4 @@
-// Cartão de crédito na Six7Pay: teste grátis de 7 dias do Completo com cartão vinculado e renovação automática.
+// Cartão de crédito na Six7Pay: teste grátis de 7 dias com cartão vinculado e renovação automática.
 //
 // - O número do cartão passa pelo Worker só para ir à Six7Pay; nunca é gravado nem registrado em log.
 // - A Six7Pay só devolve o token numa cobrança real: o cartão é verificado com R$ 1,00, estornado na hora.
@@ -9,6 +9,7 @@ import {problem,randomCode} from './integration-utils.mjs';
 import {loadPlans,neverPaid,planOf,sellable} from './catalog.mjs';
 import {six7payInternals as S,six7payReady} from './six7pay.mjs';
 import {LEGAL} from '../dist/legal.mjs';
+import {priceText} from '../dist/plan-offers.mjs';
 
 const minute=60000,hour=60*minute,day=24*hour;
 export const CARD={verifyCents:LEGAL.cardVerifyCents,trialDays:LEGAL.trialDays,retryDays:LEGAL.renewalRetryDays,leadMs:2*hour,attemptsPerHour:5};
@@ -130,7 +131,7 @@ async function saveCard(env,user,parsed,token,now){
 }
 
 /**
- * Cadastra o cartão (verificação de R$ 1,00 estornada) e libera os dias grátis do Completo.
+ * Cadastra o cartão (verificação de R$ 1,00 estornada) e libera os dias grátis.
  * O plano escolhido só é cobrado quando o teste termina.
  */
 export async function cardTrial(env,user,body,plans){
@@ -242,7 +243,7 @@ function billingNotice(sub,next,now){
  if(sub?.status!=='active'||!sub.current_period_end||sub.current_period_end<=now)return null;
  if(!sub.offer&&!sub.renewal_offer)return {kind:'legacy',at:sub.current_period_end};
  const left=sub.current_period_end-now;
- if(inTrial(sub,now))return left<=LEGAL.trialNoticeDays*day?{kind:'trial',at:sub.current_period_end,renews:Boolean(next)}:null;
+ if(inTrial(sub,now))return !sub.trial_notice_at&&left<=LEGAL.trialNoticeDays*day?{kind:'trial',at:sub.current_period_end,renews:Boolean(next)}:null;
  if(next?.days>=365&&left<=LEGAL.annualNoticeDays*day)return {kind:'annual',at:next.at,renews:true};
  return null;
 }
@@ -253,7 +254,7 @@ export async function billingInfo(env,user,plans,now=Date.now()){
   db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first(),
   db.prepare('SELECT brand,last4,exp_month,exp_year FROM payment_methods WHERE user_id=?').bind(user.id).first()]);
  const next=plans.find(p=>p.id===(sub?.renewal_offer||sub?.offer));
- const charge=sub?.auto_renew&&card&&sub.current_period_end&&next?.priceCents?{at:chargeAt(sub,now),cents:next.priceCents,plan:next.id,name:next.name,days:next.days}:null;
+ const charge=sub?.auto_renew&&card&&sub.current_period_end&&next?.priceCents?{at:chargeAt(sub,now),cents:next.priceCents,plan:next.id,name:next.name,days:next.days,installments:next.installments||1}:null;
  return {
   cardEnabled:cardConfigured(env),trialEligible:cardConfigured(env)&&await trialEligible(db,user.id),trialDays:CARD.trialDays,verifyCents:CARD.verifyCents,
   inTrial:inTrial(sub,now)&&sub.status==='active',trialEndsAt:sub?.trial_ends_at??null,autoRenew:Boolean(sub?.auto_renew),
@@ -264,9 +265,9 @@ export async function billingInfo(env,user,plans,now=Date.now()){
  };
 }
 
-const money=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 /**
- * Aviso do 5º dia junto de uma resposta do WhatsApp, uma única vez (o app também mostra, em Hoje e Planos).
+ * Aviso do 5º dia: um só, no app (Hoje) ou junto de uma resposta do WhatsApp, o que vier primeiro.
+ * A data e o valor da cobrança continuam sempre visíveis em Planos e em Meu espaço.
  * Não inicia conversa: uma mensagem enviada primeiro pela Mentra exige modelo aprovado pela Meta.
  */
 export async function trialEndingText(db,user,plans,now=Date.now()){
@@ -275,8 +276,13 @@ export async function trialEndingText(db,user,plans,now=Date.now()){
  const plan=planOf(plans,sub);if(!plan?.priceCents)return null;
  const mine=await db.prepare('UPDATE subscriptions SET trial_notice_at=? WHERE user_id=? AND trial_notice_at IS NULL RETURNING user_id').bind(now,user.id).first();
  if(!mine)return null;
- const first=String(user.name).split(/\s+/)[0],date=new Date(sub.current_period_end).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
- return `${first}, seu teste grátis termina em ${date}. Depois, o plano ${plan.tierName} continua por ${money(plan.priceCents)} por ${plan.days>=365?'ano':'mês'}. Se não quiser seguir, é só cancelar no app antes disso, sem custo.`;
+ const first=String(user.name).split(/\s+/)[0],date=new Date(sub.current_period_end).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'});
+ return `${first}, que bom organizar esses dias com você! 💚 Seu plano ${plan.name} começa ${date}, por ${priceText(plan)}. Se mudar de ideia, cancele no app até lá, sem custo.`;
+}
+/** A pessoa viu o aviso no app: não aparece de novo, nem no WhatsApp. */
+export async function trialNoticeSeen(db,user,now=Date.now()){
+ await db.prepare('UPDATE subscriptions SET trial_notice_at=COALESCE(trial_notice_at,?) WHERE user_id=? AND trial_ends_at IS NOT NULL').bind(now,user.id).run();
+ return {ok:true};
 }
 
 // ---------------------------------------------------------------- renovação automática (cron)
@@ -293,7 +299,7 @@ async function chargeRenewal(env,row,plans,now){
   .bind(id,row.user_id,plan.plan,plan.id,plan.priceCents,plan.days,now,now+hour,row.user_id,row.user_id).first();
  if(!order)return;
  let client;try{client=JSON.parse(row.client);}catch{client=null;}
- const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:order.amount,installments:1,interest:'STORE',reference_id:S.reference(order),...(client?{client}:{}),card:{token:row.token}},S.reference(order));
+ const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:order.amount,installments:plan.installments||1,interest:'STORE',reference_id:S.reference(order),...(client?{client}:{}),card:{token:row.token}},S.reference(order));
  if(result.status===0||result.status===202||result.status>=500){
   // Sem resposta definitiva: nunca reenviar. A conciliação do PIX procura pelo reference_id.
   await db.prepare("UPDATE six7pay_orders SET status='unknown' WHERE id=? AND status='creating'").bind(id).run();

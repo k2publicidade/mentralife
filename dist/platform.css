@@ -44,23 +44,33 @@
 .card-plan input[type="radio"],.card-form .legal-accept input[type="checkbox"]{width:20px;height:20px;min-height:0;min-width:20px;padding:0;margin:3px 0 0;flex:0 0 20px;box-shadow:none}
 .card-plan>span{flex:1 1 auto;min-width:0}
 @media (max-width:600px){.card-field-cpf,.card-field-phone{grid-column:1/-1}}
-/* Planos em duas ou uma coluna, preço anual e botões de PIX (plan-offers.mjs) */
-.portal .portal-plans.portal-plans-2,.workspace .portal-plans.portal-plans-2,.portal.site main #planos .portal-plans.portal-plans-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* Plano único em três períodos: preço, desconto e o que está incluído (plan-offers.mjs) */
 .workspace .portal-plans.portal-plans-1{grid-template-columns:minmax(0,560px)}
-.plan-annual{font-size:14px;line-height:1.5;margin:0}
-.portal-plans>.card>.eyebrow{margin:0}
-.plan-buttons{display:grid;gap:10px;width:100%;margin-top:auto}
-.plan-buttons button{width:100%;min-height:48px;white-space:normal}
-.workspace .portal-plans>.card>.plan-price.plan-price,.portal.site .portal-plans>.card>.plan-price.plan-price{min-height:0}
+.portal-plans>.card>.eyebrow,.portal-plans>.card>.plan-total,.portal-plans>.card>.plan-off{margin:0}
+.workspace .portal-plans>.card>.plan-price.plan-price,.portal.site .portal-plans>.card>.plan-price.plan-price{min-height:0;margin:0}
 .workspace .portal-plans>.card>.plan-price.plan-price small,.portal.site .portal-plans>.card>.plan-price.plan-price small{flex-basis:auto}
-.workspace .portal-plans>.plan-selected :is(li,.plan-annual,.eyebrow),.portal.site .portal-plans>.featured .plan-annual{color:#d9e3d5}
+.portal-plans .plan-price strong{font-size:clamp(28px,2.6vw,38px)}
+.portal-plans>.card>.plan-total{font-size:15px;line-height:1.5}
+.portal-plans>.card>.plan-off{padding:5px 12px;border-radius:20px;background:#dbe7d8;color:#173e32!important;font-size:14px;font-weight:650}
+.portal-plans>.card>button,.plan-buttons{width:100%;margin-top:auto}
+.portal-plans>.plan-quiet{background:transparent!important}
+.portal.site .portal-plans>.plan-quiet h3{font-size:clamp(26px,2.4vw,34px)}
+.portal-plans>.plan-quiet .plan-price strong{font-size:clamp(24px,2.1vw,30px)}
+.plan-buttons button{width:100%;min-height:48px;white-space:normal}
+.workspace .portal-plans>.plan-selected .eyebrow{color:#d9e3d5}
 .workspace .portal-plans>.plan-selected .plan-buttons .outline{background:#f4f1e6;border-color:#f4f1e6;color:#173e32}
+.plan-included{margin:0 0 28px}
+.plan-included :is(h2,h3){margin:0 0 14px;font-family:var(--serif);font-weight:400;font-size:26px;line-height:1.2}
+#planos .plan-included{margin-top:36px}#planos .plan-included h3{margin-bottom:16px}
+.plan-included ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px 28px;margin:0;padding:0;list-style:none}
+.plan-included li{position:relative;padding-left:26px;font-size:15px;line-height:1.5}
+.plan-included li::before{content:"";position:absolute;left:3px;top:.42em;width:11px;height:5px;border-left:1.5px solid #557663;border-bottom:1.5px solid #557663;transform:rotate(-45deg)}
+.card-plan strong em{margin-left:6px;padding:2px 8px;border-radius:12px;background:#dbe7d8;color:#173e32;font-size:12px;font-style:normal}
 /* Aviso de cobrança e sugestão do dia no teste grátis, em Hoje */
-.billing-notice,.trial-guide{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin:0 0 20px}
-.billing-notice>div,.trial-guide>div:first-child{flex:1 1 320px;min-width:0}
-.billing-notice{border:2px solid var(--gold,#d7bd79)}
-.billing-notice h2,.trial-guide h2{margin:0 0 6px;font-size:20px;line-height:1.35}
-.trial-guide h2{font-weight:500}
+.billing-notice,.trial-guide{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin:0}
+.workspace .page-heading+.billing-notice{margin-bottom:20px}
+.billing-notice>div:first-child,.trial-guide>div:first-child{flex:1 1 320px;min-width:0}
+.billing-notice h2,.trial-guide h2{margin:0 0 6px!important;font-size:22px!important;line-height:1.35}
 .billing-notice p{margin:0;line-height:1.55}
-.trial-guide-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
-@media(max-width:760px){.portal .portal-plans.portal-plans-2,.workspace .portal-plans.portal-plans-2,.workspace .portal-plans.portal-plans-1,.portal.site main #planos .portal-plans.portal-plans-2{grid-template-columns:minmax(0,1fr)}}
+.billing-notice-actions,.trial-guide-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+#app :is(.trial-guide-actions,.billing-notice-actions) a.primary{color:#fffefa}

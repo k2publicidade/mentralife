@@ -7,3 +7,5 @@ test('service worker mantém banner discreto e recusa navegação externa',async
 test('clique em aviso permitido abre o destino interno e não executa ações de domínio',async()=>{const sw=serviceWorker();await sw.click('/#/momentos/morning');assert.deepEqual(sw.visits,['https://mentra.test/#/momentos/morning','focus']);assert.equal(sw.closed(),1);});
 
 test('atualização preserva a sessão aberta até o próximo lançamento e ativa sem assumir controle prematuro',async()=>{const sw=serviceWorker();assert.deepEqual(await sw.lifecycle(),{installed:0,activated:1});});
+
+test('mensagem do dia mostra a frase inteira no aviso e abre a página da frase',async()=>{const sw=serviceWorker();await sw.push({title:'x',body:'Menos pressa, mais presença.',tag:'d1',url:'/#/momentos/dia'});assert.equal(sw.shown[0].options.body,'Menos pressa, mais presença.');await sw.push({tag:'d2',url:'/#/momentos/dia'});assert.equal(sw.shown[1].options.body,'Você tem um lembrete na sua conta.');await sw.click('/#/momentos/dia');assert.deepEqual(sw.visits,['https://mentra.test/#/momentos/dia','focus']);});

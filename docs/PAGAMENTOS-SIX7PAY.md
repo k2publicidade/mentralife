@@ -12,13 +12,14 @@ A Six7Pay não oferece link de pagamento nem webhook. Por isso a cobrança acont
 4. O Worker consulta `GET /paytime/transactions/<id>` no máximo a cada 10 s por pedido. O cron de cada minuto também confere os pedidos abertos: a cada 30 s na primeira hora e a cada 5 min depois. O plano é ativado mesmo que a pessoa feche a tela.
 5. O status `PAID` com o valor igual ao do pedido libera os dias gravados no pedido (30 ou 365), somados ao maior valor entre agora e o fim da vigência atual. Fica registrado em `payment_events` (`six7pay:<transação>`). Uma confirmação repetida não estende o período.
 
-### Planos, preço e período
+### Plano, preço e período
 
-- O valor é decidido só pelo servidor. O cliente envia apenas o id da oferta (`essencial_mensal`, `essencial_anual`, `completo_mensal`, `completo_anual`, `premium_mensal`, `premium_anual`); qualquer valor enviado junto é ignorado. Só ofertas marcadas como "à venda" no /admin são aceitas.
-- Não há mais preço promocional nem período trimestral para novas compras. Quem assinou antes mantém preço e limites até o fim do período já pago; depois, só é cobrado se escolher um dos planos novos.
+- Um plano só, com tudo incluído, em três períodos: `mentra_anual` (R$ 588, em 12x de R$ 49 no cartão), `mentra_trimestral` (R$ 195, em 3x de R$ 65) e `mentra_mensal` (R$ 99). No PIX, o total é pago à vista.
+- O valor é decidido só pelo servidor. O cliente envia apenas o id do período; qualquer valor enviado junto é ignorado. Só períodos marcados como "à venda" no /admin são aceitos.
+- O parcelamento vai em `installments` na cobrança do cartão, com `interest: 'STORE'` (sem juros para o cliente). As parcelas são fixas no código, e o /admin só aceita preço que divida certo por elas. **A confirmar com a Six7Pay:** se a conta aceita 3x e 12x, a taxa de cada um e em quantos dias o valor é repassado.
+- Quem assinou antes mantém preço e limites até o fim do período já pago; depois, só é cobrado se escolher um período do plano novo.
 - O pedido grava `amount`, `days` e `offer` (migração `0022_planos.sql`). Mudar o catálogo depois não altera o que um pedido já criado libera.
-- Com dias pagos restantes, dá para renovar o mesmo plano. Trocar de plano vale a partir da próxima cobrança. Contas liberadas pela administração sem data final não compram.
-- As respostas da IA são contadas em `plan_usage`, separando app e WhatsApp (`server/usage.mjs`). Quando o WhatsApp acaba, a pessoa recebe um único aviso no período e continua no app.
+- Limites por mês: 1.700 respostas no app e 300 no WhatsApp, contadas em `plan_usage` (`server/usage.mjs`). Quando o WhatsApp acaba, a pessoa recebe um único aviso no período e continua no app. O Mentra Futuro não tem limite.
 
 ### Regras de segurança
 
@@ -76,10 +77,10 @@ Depois disso, `SIX7PAY_CHECKOUT` foi para `on` em produção.
 
 Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card_trial.sql` e `0022_planos.sql`. Ligado por `SIX7PAY_CARD=on` (`vars` do Worker).
 
-- **Teste grátis:** conta nova, sem pagamento anterior, cadastra o cartão em Planos e autoriza a renovação automática. Escolhe o plano que começa depois e ganha 7 dias do Completo (`LEGAL.trialDays`), com até 400 respostas no app e 100 no WhatsApp. Um teste por conta, por cartão e por CPF (`trial_claims`, só HMAC, apagado após 2 anos).
+- **Teste grátis:** conta nova, sem pagamento anterior, cadastra o cartão em Planos e autoriza a renovação automática. Escolhe o período que começa depois e ganha 7 dias com tudo liberado (`LEGAL.trialDays`), com até 400 respostas no app e 100 no WhatsApp. Um teste por conta, por cartão e por CPF (`trial_claims`, só HMAC, apagado após 2 anos).
 - **Verificação do cartão:** a Six7Pay só devolve o token numa cobrança real. O Worker cobra R$ 1,00 (`CREDIT`, `create_token: true`, `Idempotency-Key: mentra-cv-<id>`) e estorna na hora (`estorno-cv-<id>`). Estorno não confirmado fica `reversal_pending` em `card_verifications` e o cron tenta de novo. Verificação sem resposta é procurada pela referência e estornada se tiver sido aprovada.
-- **Aviso:** a partir do 5º dia, a tela Hoje e Planos mostram o plano, o valor e a data da cobrança. Pelo WhatsApp, o aviso acompanha uma única resposta (`trial_notice_at`). O servidor ainda não envia e-mail.
-- **Trocar de plano:** `POST /api/card/plan` guarda a escolha em `renewal_offer`, sem cobrar na hora.
+- **Aviso:** um só, no 5º dia, com o período, o valor e a data. Aparece em Hoje até a pessoa tocar em "Entendi" (`POST /api/card/notice`) ou vai junto de uma resposta do WhatsApp, o que vier primeiro (`trial_notice_at`). O valor e a data ficam sempre visíveis ao cadastrar o cartão, em Planos e em Meu espaço.
+- **Trocar de período:** `POST /api/card/plan` guarda a escolha em `renewal_offer`, sem cobrar na hora.
 - **Cobrança:** no teste, só depois que os 7 dias terminam. Nas renovações, até 2 h antes do fim do período. O cron cobra o plano pelo token, com o mesmo pedido do PIX (`six7pay_orders.method='card'`). Por isso estorno, arrependimento (7 dias após cada cobrança), retenção após exclusão e /admin valem para o cartão.
 - **Recusa:** novas tentativas em 1, 2 e 3 dias (`renewal_retry_days`). Depois disso para, e a pessoa vê o aviso em Planos e no pop-up. Trocar o cartão ou pagar PIX zera as tentativas.
 - **Cancelar:** Planos ou Meu espaço → Cancelar renovação automática (`POST /api/card/renewal`), ou remover o cartão (`DELETE /api/card`). Nada mais é cobrado; o acesso vai até o fim do período.

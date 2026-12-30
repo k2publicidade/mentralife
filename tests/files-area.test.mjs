@@ -31,7 +31,7 @@ test('próximas datas, textos e alerta em Hoje',()=>{
 });
 test('a Mentra agenda aviso antecipado e no dia, só quando pedido',()=>{
  const state={documents:[{id:'b',title:'Aluguel',area:'contratos',importantDate:'2026-12-20',remind:true,remindDaysBefore:7},{id:'c',importantDate:'2026-12-20',remind:false},{id:'d',importantDate:'2026-12-20',remind:true,trashed:true}]};
- const plan=reminderPlan(state,{},Date.parse('2026-11-13T12:00:00Z'));
+ const plan=reminderPlan(state,{daily:false},Date.parse('2026-11-13T12:00:00Z'));
  assert.deepEqual(plan.map(p=>[p.key.split(':').slice(0,3).join(':'),new Date(p.dueAt).toISOString(),p.url]),[['document:b:before','2026-12-13T12:00:00.000Z','/#/arquivos/contratos'],['document:b:day','2026-12-20T12:00:00.000Z','/#/arquivos/contratos']]);
- assert.equal(reminderPlan(state,{tasks:false},Date.parse('2026-11-13T12:00:00Z')).length,0);
+ assert.equal(reminderPlan(state,{tasks:false,daily:false},Date.parse('2026-11-13T12:00:00Z')).length,0);
 });

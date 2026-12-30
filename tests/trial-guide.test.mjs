@@ -11,13 +11,14 @@ test('roteiro dos 7 dias: dia certo, textos aprovados e contagem real',()=>{
  assert.match(trialMessage(1,{name:'Ana Souza'}),/^Oi, Ana! Eu sou a Mentra.*“gastei 30 no almoço”/);
  assert.match(trialMessage(4,{state}),/já organizamos: 2 gastos e 1 compromisso\./);
  assert.match(trialMessage(4,{name:'Ana'}),/^Oi, Ana/,'sem nada registrado, não inventa resumo');
- assert.equal(trialMessage(5),'');assert.equal(trialMessage(6),'','dia 6 espera o Mentra Futuro');
+ assert.equal(trialMessage(5),'');assert.equal(trialMessage(6),'');assert.match(trialMessage(6,{future:true}),/sonho/);
+ assert.match(trialGuideMarkup({user:{id:'u'},billing:billing(6),future:{enabled:true}},{},now),/#\/futuro/);assert.equal(trialGuideMarkup({user:{id:'u'},billing:{...billing(6),notice:{kind:'trial'}},future:{enabled:true}},{},now),'','uma coisa de cada vez');
  assert.doesNotMatch(trialMessage(7,{state,renews:false}),/Amanhã/);
  const html=trialGuideMarkup({user:{id:'u',name:'<b>Ana'},billing:billing(1)},{},now);assert.match(html,/DIA 1 DE 7/);assert.doesNotMatch(html,/<b>/);
  assert.equal(trialGuideMarkup({user:{},billing:{}},{},now),'');
 });
-test('aviso antes da cobrança traz data, valor, frequência e como cancelar',()=>{
- const base={notice:{kind:'trial',at:now},card:{last4:'1111'},nextCharge:{name:'Completo mensal',cents:9990,days:30,at:now}};
- const html=billingNoticeMarkup(base,{name:'Ana'});assert.match(html,/Ana, seu teste grátis termina em 10\/01\/2027/);assert.match(html,/Completo mensal continua por R\$\s99,90, no cartão final 1111, e renova a cada mês\. Se não quiser seguir, cancele em Planos/);
- assert.match(billingNoticeMarkup({...base,nextCharge:null}),/nada será cobrado/);assert.match(billingNoticeMarkup({notice:{kind:'legacy',at:now}}),/só cobramos se você escolher/);assert.equal(billingNoticeMarkup({}),'');
+test('aviso único antes da cobrança: acolhedor, com data, valor, total e como cancelar',()=>{
+ const base={notice:{kind:'trial',at:now},card:{last4:'1111'},nextCharge:{name:'Anual',cents:58800,days:365,installments:12,at:now}};
+ const html=billingNoticeMarkup(base,{name:'Ana'});assert.match(html,/Ana, olha tudo o que já organizamos!/);assert.match(html,/Seu plano Anual começa domingo, 10 de janeiro, por 12x de R\$\s49 \(R\$\s588 por ano\)\. Se mudar de ideia, cancele até lá, sem custo\./);assert.match(html,/data-notice-seen/);
+ assert.match(billingNoticeMarkup({...base,nextCharge:null}),/Nada será cobrado/);assert.match(billingNoticeMarkup({notice:{kind:'legacy',at:now}}),/só cobramos se você escolher/);assert.equal(billingNoticeMarkup({}),'');
 });

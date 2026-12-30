@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DEFAULT_OFFERS} from '../server/catalog.mjs';
 import {createHmac} from 'node:crypto';
 import worker from '../server/worker.mjs';
 import {integrationDB} from './fixtures/integration-db.mjs';
@@ -88,10 +89,11 @@ test('gateway: assinatura inativa, limite do plano, tipo não suportado e áudio
  assert.match((await c.message('5511911111111','Oi')).body.reply,/não está ativa/);assert.equal((await c.message('5511911111111','Oi')).body.reply,null);
  }finally{ai.restore();c.DB.sql.close();}});
 
-test('gateway: o Essencial não inclui WhatsApp; quem já assinava antes continua com ele',async()=>{const c=await environment(),[a,b]=c.users,ai=deepseek({content:'ok'});try{
- await c.link(a,'5511911111111');c.DB.sql.prepare("UPDATE subscriptions SET plan='essencial',offer='essencial_mensal' WHERE user_id=?").run(a.id);
+test('gateway: período com o WhatsApp zerado no painel não atende por lá; quem já assinava antes continua com ele',async()=>{const c=await environment(),[a,b]=c.users,ai=deepseek({content:'ok'});try{
+ await c.link(a,'5511911111111');c.DB.sql.prepare("INSERT INTO product_settings(key,value,updated_at) VALUES('offers',?,?)").run(JSON.stringify(DEFAULT_OFFERS.map(o=>o.id==='mentra_mensal'?{...o,whatsappMonthly:0}:o)),Date.now());
+ c.DB.sql.prepare("UPDATE subscriptions SET plan='essencial',offer='mentra_mensal' WHERE user_id=?").run(a.id);
  assert.match((await c.message('5511911111111','Oi')).body.reply,/não inclui.*WhatsApp/);assert.equal((await c.message('5511911111111','Oi')).body.reply,null);assert.equal(ai.calls.length,0);
- const refused=await c.call('whatsapp/link',{method:'POST',cookie:a.cookie,data:{consent:true}});assert.equal(refused.status,403);assert.match(refused.body.error,/plano Completo/);
+ const refused=await c.call('whatsapp/link',{method:'POST',cookie:a.cookie,data:{consent:true}});assert.equal(refused.status,403);assert.match(refused.body.error,/não inclui/);
  assert.equal((await c.call('integrations/inbox',{cookie:a.cookie})).body.included,false);
  c.DB.sql.prepare("UPDATE subscriptions SET plan='essencial',offer=NULL WHERE user_id=?").run(b.id);
  await c.link(b,'5511922222222');assert.equal((await c.message('5511922222222','Oi')).body.reply,'ok');

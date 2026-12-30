@@ -199,7 +199,7 @@ export function personalMoment(period, state, now = new Date()) {
     return {title: base.title, text: base.text, reference: base.reference, theme: 'periodo', themeLabel: PERIOD_FALLBACK_LABEL[base.period], personal: closing, personalized: false};
   }
   const theme = THEMES[detected.id];
-  const pick = theme.messages[hash(`${today}|${period}|${detected.id}`) % theme.messages.length];
+  const pick = theme.messages[(hash(`${today}|morning|${detected.id}`) + Math.max(0, ['morning', 'afternoon', 'night'].indexOf(period))) % theme.messages.length];
   const personal = detected.item ? theme.apply(detected.item) : theme.apply('o que está no seu coração');
   return {title: pick.title, text: pick.text, reference: pick.reference, theme: detected.id, themeLabel: theme.label, personal: `${personal} ${closing}`, personalized: true};
 }

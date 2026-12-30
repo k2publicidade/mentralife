@@ -324,7 +324,6 @@ async function saveAccess(form,button,{plan,status:st,days}){
 }
 
 /* ---------- Planos ---------- */
-const TIER_NOTES={completo:'O anual só entra à venda depois da resposta da Meta sobre a tarifa do WhatsApp.',premium:'Só entra à venda com o Mentra Futuro no ar.'};
 function renderPlans(){
  const el=root.querySelector('#admin-plans'),i=state.overview?.insights||{},tiers=[...new Set(state.catalog.plans.map(p=>p.tier))].map(t=>state.catalog.plans.filter(p=>p.tier===t));
  const money=c=>(c/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
@@ -333,12 +332,10 @@ function renderPlans(){
  <div class="am-plans">${tiers.map(offers=>{const [p]=offers,t=p.tier;return `<fieldset class="am-card am-plan" data-tier="${esc(t)}">
   <div class="am-plan-head"><h2>${esc(p.tierName)}</h2><span class="am-pill plain">${fmtNum(offers.reduce((n,o)=>n+(i.activeByPlan?.[o.id]||0),0))} ativos</span></div>
   <label>Descrição <small>Até 240 caracteres. Aparece no cartão do plano.</small><textarea name="${t}.description" maxlength="240" rows="3" required>${esc(p.description)}</textarea></label>
-  ${offers.map(o=>`<label>Preço ${esc(o.cycle)} <small>Libera ${o.days} dias.</small><span class="am-money"><input name="${esc(o.id)}.price" value="${money(o.priceCents)}" inputmode="decimal" required aria-label="${esc(o.name)}, preço em R$"></span></label>
+  ${offers.map(o=>`<label>Preço ${esc(o.cycle)} <small>Libera ${o.days} dias.${o.installments>1?` Total cobrado no cartão em ${o.installments}x: use um valor que divida certo.`:''}</small><span class="am-money"><input name="${esc(o.id)}.price" value="${money(o.priceCents)}" inputmode="decimal" required aria-label="${esc(o.name)}, preço em R$"></span></label>
   <label class="am-check"><input type="checkbox" name="${esc(o.id)}.onSale" ${o.onSale?'checked':''}> <span>${esc(o.name)} à venda</span></label>`).join('')}
   <label>Respostas da IA no app por mês <input name="${t}.appMonthly" type="number" min="1" max="1000000" value="${p.appMonthly}" required></label>
   <label>Respostas pelo WhatsApp por mês <small>Zero: o plano não inclui o WhatsApp.</small><input name="${t}.whatsappMonthly" type="number" min="0" max="1000000" value="${p.whatsappMonthly}" required></label>
-  <label>Simulações do Mentra Futuro por mês <input name="${t}.futureMonthly" type="number" min="0" max="1000000" value="${p.futureMonthly}" required></label>
-  ${TIER_NOTES[t]?`<p class="am-small am-muted">${TIER_NOTES[t]}</p>`:''}
  </fieldset>`;}).join('')}</div>
  <div class="am-savebar" data-savebar><p data-save-state>Nenhuma alteração pendente.</p><div><button type="button" class="am-btn ghost" data-discard-plans disabled>Descartar</button><button class="am-btn" type="submit">Salvar os planos</button></div></div>
  </form>`;
@@ -355,7 +352,7 @@ async function savePlans(form){
   if(!description)throw Error(`Preencha a descrição do plano ${p.tierName}.`);
   if(!priceCents)throw Error(`Informe o preço do ${p.name} no formato 99,90.`);
   const limit=(key,min)=>{const text=String(raw[p.tier+'.'+key]??'').trim(),n=Number(text);if(!text||!Number.isInteger(n)||n<min||n>1000000)throw Error(`Confira os limites do plano ${p.tierName}: use números inteiros de ${min} a 1.000.000.`);return n;};
-  return {id:p.id,description,priceCents,onSale:Boolean(raw[p.id+'.onSale']),appMonthly:limit('appMonthly',1),whatsappMonthly:limit('whatsappMonthly',0),futureMonthly:limit('futureMonthly',0)};
+  return {id:p.id,description,priceCents,onSale:Boolean(raw[p.id+'.onSale']),appMonthly:limit('appMonthly',1),whatsappMonthly:limit('whatsappMonthly',0)};
  });
  if(!plans.some(p=>p.onSale))throw Error('Deixe pelo menos uma opção à venda.');
  state.catalog=await send('admin/plans',{plans,revision:state.catalog.revision},'PUT');

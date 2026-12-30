@@ -153,9 +153,9 @@ test('PIX só é gerado com os Termos vigentes aceitos, e o pedido guarda a vers
  const {DB,call,signup}=setup(t,{six7pay:true});const user=await signup();
  DB.sql.prepare('UPDATE users SET terms_version=NULL WHERE id=?').run(user.id);
  t.mock.method(globalThis,'fetch',async(url,options={})=>{assert.equal(options.redirect,'manual');const {pathname}=new URL(url);if(/\/qrcode$/.test(pathname))return Response.json({qrcode:'data:image/png;base64,AA=='});return Response.json({_id:'6aa5d6ac5f5fc577ba661749',status:'PENDING',emv:'000201',establishment:{id:440627},amount:6700,original_amount:6700});});
- const refused=await call('six7pay/checkout',{plan:'essencial_mensal'},user.cookie);
+ const refused=await call('six7pay/checkout',{plan:'mentra_mensal'},user.cookie);
  assert.equal(refused.status,428);assert.equal(DB.sql.prepare('SELECT COUNT(*) AS n FROM six7pay_orders').get().n,0);
- const ok=await call('six7pay/checkout',{plan:'essencial_mensal',acceptTerms:true},user.cookie);
+ const ok=await call('six7pay/checkout',{plan:'mentra_mensal',acceptTerms:true},user.cookie);
  assert.equal(ok.status,200,JSON.stringify(ok.body));
  assert.equal(DB.sql.prepare('SELECT terms_version FROM six7pay_orders').get().terms_version,LEGAL.termsVersion);
  assert.equal(DB.sql.prepare('SELECT terms_version FROM users WHERE id=?').get(user.id).terms_version,LEGAL.termsVersion);
@@ -182,7 +182,7 @@ test('exportação inclui pedidos, consentimentos e registros de acesso',async t
 test('páginas legais publicadas estão em dia com dist/legal.mjs e cobrem as exigências',()=>{
  for(const [file,content] of Object.entries(legalPages()))assert.equal(readFileSync(new URL('../'+file,import.meta.url),'utf8').replace(/\r\n/g,'\n'),content,file+' desatualizado: rode node scripts/legal-pages.mjs');
  const terms=termsSections({plans:DEFAULT_OFFERS}).map(s=>s.title+s.body.join('')).join('').replace(/ /g,' ');
- for(const needle of ['art. 49','não renova sozinho','renova automaticamente','Teste grátis de 7 dias','no 5º dia','Cancelar renovação automática','estornamos na mesma hora','App Store','Google Play','Desconectar calendário','myaccount.google.com/permissions','Apagar meus dados','Excluir minha conta','Contestação','Cobrança indevida','R$ 49,90','R$ 499,00','R$ 99,90','1.700','100 respostas pelo WhatsApp','só acontece se você escolher'])assert.ok(terms.includes(needle),needle);
+ for(const needle of ['art. 49','não renova sozinho','renova automaticamente','Teste grátis de 7 dias','No 5º dia','Cancelar renovação automática','estornamos na mesma hora','App Store','Google Play','Desconectar calendário','myaccount.google.com/permissions','Apagar meus dados','Excluir minha conta','Contestação','Cobrança indevida','R$ 588','R$ 195','R$ 99','1.700','100 respostas pelo WhatsApp','só acontece se você escolher'])assert.ok(terms.includes(needle),needle);
  const privacy=privacySections().map(s=>s.title+s.body.join('')).join('');
  for(const needle of ['Encarregado','art. 11, I','art. 33','DeepSeek','China','Cloudflare','Six7Pay','art. 18','ANPD','Marco Civil'])assert.ok(privacy.includes(needle),needle);
  assert.match(readFileSync(new URL('../dist/excluir-conta.html',import.meta.url),'utf8'),/id="deletion-form"/);

@@ -31,7 +31,7 @@ O mesmo comando grava a linha `COMPANY_LINE` (quem opera a Mentra Life, CNPJ e c
 `build:vercel` recusa publicar sem nome empresarial, CNPJ, endereço, e-mail e horário. `MENTRA_ALLOW_LEGAL_DRAFT=1` libera o build mesmo assim, só para testes. O domínio continua registrado em nome de pessoa física (CPF); vale transferi-lo para o CNPJ.
 
 Ao mudar um texto de forma relevante:
-> Os Termos dos três planos (`LEGAL.termsDraft: true` em `dist/legal.mjs`) são rascunho. `scripts/build-vercel.mjs` recusa a publicação enquanto a marca existir. Depois que a Larissa aprovar o texto: ajuste o texto se preciso, preencha `termsEffectiveDate`, remova `termsDraft` e rode `node scripts/legal-pages.mjs`. Todos os clientes serão chamados a aceitar a nova versão.
+> Os Termos do plano em três períodos (`LEGAL.termsDraft: true` em `dist/legal.mjs`) são rascunho. `scripts/build-vercel.mjs` recusa a publicação enquanto a marca existir. Depois que a Larissa aprovar o texto: ajuste o texto se preciso, preencha `termsEffectiveDate`, remova `termsDraft` e rode `node scripts/legal-pages.mjs`. Todos os clientes serão chamados a aceitar a nova versão.
 
 1. Troque `termsVersion` ou `privacyVersion` e `effectiveDate`.
 2. Gere as páginas novamente.
@@ -46,7 +46,7 @@ Quem não aceitou a versão nova vê um aviso em Meu espaço e precisa aceitar a
 | Decreto 7.962/2013, art. 2º (identificação) | Bloco "Quem oferece o serviço" em Planos (site e app), no rodapé do site, em Meu espaço → Sobre e contato e nos Termos |
 | Decreto 7.962/2013, art. 4º (resumo e aceite antes de contratar) | Resumo acima do PIX (pagamento único, sem renovação, arrependimento). O PIX só é gerado com os Termos vigentes aceitos (`428`); a versão fica em `six7pay_orders.terms_version` |
 | CDC, art. 49 (arrependimento) | Meu espaço → Desistir da compra. Até 7 dias após a confirmação do pagamento. Gera protocolo `ARR-…` na hora e pede o estorno integral à Six7Pay. Se a Six7Pay não confirmar, o pedido fica `requested` em `withdrawal_requests` e aparece no /admin (Pagamentos); o estorno manual conclui o pedido |
-| Cancelamento e renovação | PIX não renova. Cartão renova automaticamente até a pessoa cancelar (Planos ou Meu espaço → Cancelar renovação automática, efeito imediato, sem multa). O teste grátis de 7 dias do Completo exige cartão e autorização expressa da cobrança automática; cancelando antes do fim, nada é cobrado. Ver [PAGAMENTOS-SIX7PAY.md](PAGAMENTOS-SIX7PAY.md) |
+| Cancelamento e renovação | PIX não renova. Cartão renova automaticamente até a pessoa cancelar (Planos ou Meu espaço → Cancelar renovação automática, efeito imediato, sem multa). O teste grátis de 7 dias exige cartão e autorização expressa da cobrança automática; cancelando antes do fim, nada é cobrado. Ver [PAGAMENTOS-SIX7PAY.md](PAGAMENTOS-SIX7PAY.md) |
 | Dados do cartão | Número e CVV nunca gravados; só token, bandeira, 4 últimos, validade e dados do titular exigidos pela bandeira. Marcadores HMAC de cartão e CPF por 2 anos contra testes repetidos (legítimo interesse, prevenção a fraude) |
 | LGPD, arts. 7º e 11 (bases legais e dados sensíveis) | Aceite dos Termos no cadastro (`users.terms_version`, `consent_log`). Consentimento próprio para Saúde e bem-estar, pedido no primeiro uso e revogável, com botão para apagar os registros |
 | LGPD, art. 33 (transferência internacional, DeepSeek/China) | Consentimento específico antes do primeiro uso da IA. Sem ele, o chat, o áudio, o WhatsApp e o agente Hermes recusam (`428`), e nada é enviado à DeepSeek |

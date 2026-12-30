@@ -21,7 +21,7 @@ export const LEGAL = {
  // existir, o build de publicação para. Ao aprovar: acerte termsVersion e termsEffectiveDate, retire termsDraft
  // e rode node scripts/legal-pages.mjs. A versão nova pede um novo aceite de quem já tem conta.
  termsDraft: true,
- termsVersion: '2026-12-29.1',
+ termsVersion: '2026-12-30.1',
  termsEffectiveDate: '[data a definir]',
  privacyVersion: '2026-11-26.3',
  effectiveDate: '26/11/2026',
@@ -36,7 +36,7 @@ export const LEGAL = {
  accessLogMonths: 6,         // Marco Civil da Internet, art. 15
  technicalRetentionDays: 30,
  backupRetentionDays: 90,
- trialDays: 7,               // teste grátis do Completo com cartão vinculado
+ trialDays: 7,               // teste grátis com cartão vinculado
  trialAppReplies: 400,       // respostas da IA no app durante o teste
  trialWhatsappReplies: 100,  // respostas pelo WhatsApp durante o teste
  trialNoticeDays: 3,         // aviso antes da primeira cobrança (5º dia do teste)
@@ -78,7 +78,7 @@ export function legalLinksMarkup(){return `<nav class="legal-links" aria-label="
 
 /** Resumo exibido antes do pagamento (Decreto nº 7.962/2013, art. 4º, I). */
 export function checkoutSummaryMarkup(){
- return `<div class="legal-summary"><p><strong>Antes de pagar:</strong> no <strong>PIX</strong>, o pagamento é único, libera os dias do período escolhido e <strong>não renova sozinho</strong>. No <strong>cartão</strong>, a assinatura <strong>renova automaticamente</strong> a cada período, no valor do plano, até você cancelar em Planos ou em Meu espaço; o teste grátis de ${LEGAL.trialDays} dias só cobra depois do último dia. Você pode desistir em até ${LEGAL.withdrawalDays} dias após cada cobrança e receber o valor de volta, em Meu espaço → Desistir da compra.</p></div>`;
+ return `<div class="legal-summary"><p><strong>Antes de pagar:</strong> no <strong>PIX</strong>, o pagamento é único, libera os dias do período escolhido e <strong>não renova sozinho</strong>. No <strong>cartão</strong>, a assinatura <strong>renova automaticamente</strong> a cada período, no valor escolhido, até você cancelar em Planos ou em Meu espaço; o teste grátis de ${LEGAL.trialDays} dias só cobra depois do último dia. Você pode desistir em até ${LEGAL.withdrawalDays} dias após cada cobrança e receber o valor de volta, em Meu espaço → Desistir da compra.</p></div>`;
 }
 
 const p=text=>`<p>${text}</p>`;
@@ -88,10 +88,9 @@ const table=(head,rows)=>`<div class="legal-table-wrap"><table><thead><tr>${head
 
 export function termsSections({company=COMPANY,plans=[]}={}){
  const support=`${company.email?`<a href="mailto:${esc(company.email)}">${esc(company.email)}</a>`:''}${company.phone?` ou ${esc(company.phone)}`:''}`;
- const sale=plans.filter(pl=>pl.onSale&&pl.priceCents),tiers=[...new Set(sale.map(pl=>pl.tier))].map(tier=>({mensal:sale.find(pl=>pl.tier===tier&&pl.cycle==='mensal'),anual:sale.find(pl=>pl.tier===tier&&pl.cycle==='anual'),any:sale.find(pl=>pl.tier===tier)}));
- const row=(label,value)=>[label,...tiers.map(value)],count=n=>Number(n).toLocaleString('pt-BR');
- const planRows=[row('Preço mensal (30 dias)',t=>t.mensal?brl(t.mensal.priceCents):'—'),row('Preço anual (365 dias)',t=>t.anual?brl(t.anual.priceCents):'Ainda não disponível'),
-  row('Respostas da IA no aplicativo, por mês',t=>count(t.any.appMonthly)),row('Respostas pelo WhatsApp, por mês',t=>t.any.whatsappMonthly?'Limite mostrado em Planos antes de contratar':'Não inclui')];
+ const sale=plans.filter(pl=>pl.onSale&&pl.priceCents),row=(label,value)=>[label,...sale.map(value)],count=n=>Number(n).toLocaleString('pt-BR');
+ const planRows=[row('Preço',pl=>brl(pl.priceCents)),row('No cartão',pl=>pl.installments>1?`${pl.installments}x de ${brl(pl.priceCents/pl.installments)}, sem juros`:'À vista, a cada mês'),row('Duração',pl=>`${pl.days} dias`),
+  row('Respostas da IA no aplicativo, por mês',pl=>count(pl.appMonthly)),row('Respostas pelo WhatsApp, por mês',()=>'Limite mostrado em Planos antes de contratar')];
  return [
  {id:'empresa',title:'1. Identificação da empresa e atendimento',body:[
   p(`Estes Termos de Uso regulam o uso da Mentra Life (site, aplicativo Android e aplicativo iOS), oferecida pela empresa identificada abaixo. A mesma identificação aparece na tela de planos, antes da contratação, e em Meu espaço → Sobre e contato.`),
@@ -109,7 +108,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
    ['Finanças e saúde e bem-estar (organização pessoal)','Não para consultar a cópia do aparelho. Sim para sincronizar','Não','Não'],
    ['Mentra IA (texto, áudio, fotos e PDFs)','Sim','DeepSeek (respostas e leitura das fotos e PDFs que você anexa), Cloudflare (transcrição de áudio e leitura de PDFs)','Sim'],
    ['Importação do Google Agenda (opcional)','Sim','Google','Não'],
-   ['Conversa pelo WhatsApp (opcional)','Sim','WhatsApp (Meta)','Completo ou teste grátis']
+   ['Conversa pelo WhatsApp (opcional)','Sim','WhatsApp (Meta)','Sim']
   ]),
   p('Sem plano ativo, você continua acessando, editando, exportando e excluindo tudo o que guardou. Só as funções marcadas como dependentes de plano ficam bloqueadas.'),
   p('<strong>Recuperação da conta.</strong> No cadastro, mostramos uma única vez um código pessoal de recuperação. Guarde esse código em local seguro: com ele você define uma nova senha na tela de entrada. Se perder a senha e o código, fale com o atendimento usando o e-mail da conta. Vamos pedir informações para confirmar que a conta é sua e podemos recusar o pedido se não for possível confirmar.')
@@ -124,12 +123,13 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   p('A IA pode errar. Confira valores, datas e horários. As respostas não substituem orientação médica, nutricional, psicológica, jurídica ou financeira profissional. Para usar a IA, você precisa dar uma autorização própria, porque o conteúdo é processado por um fornecedor no exterior (veja o Aviso de Privacidade).')
  ]},
  {id:'planos',title:'4. Planos, limites e cobrança',body:[
-  tiers.length?table(['',...tiers.map(t=>esc(t.any.tierName))],planRows):'',
-  p('Estes são os preços na data desta versão. O preço que vale para você é o exibido na tela de planos antes de você autorizar a cobrança. O plano anual é cobrado de uma só vez.'),
+  p('A Mentra Life tem um plano só, com todas as funções. Você escolhe o período.'),
+  sale.length?table(['',...sale.map(pl=>esc(pl.name))],planRows):'',
+  p('Estes são os preços na data desta versão. O preço que vale para você é o exibido na tela de planos antes de você autorizar a cobrança. No cartão, o total do trimestral e do anual é lançado de uma vez e dividido nas parcelas da fatura. No PIX, o total é pago à vista.'),
   p('<strong>Como os limites funcionam</strong>'),
   ul([
    '<strong>O que conta:</strong> cada resposta que a Mentra dá a uma mensagem sua. Respostas que falham não contam. Lembretes e avisos que a Mentra envia por conta própria também não.',
-   `<strong>Quando recomeça:</strong> no dia 1 de cada mês, também no plano anual. No teste grátis, o limite vale para os ${LEGAL.trialDays} dias inteiros. O que sobra não passa para o mês seguinte.`,
+   `<strong>Quando recomeça:</strong> no dia 1 de cada mês, também no trimestral e no anual. No teste grátis, o limite vale para os ${LEGAL.trialDays} dias inteiros. O que sobra não passa para o mês seguinte.`,
    '<strong>Quando o limite do WhatsApp acaba:</strong> a Mentra envia um único aviso, e você continua no aplicativo até o limite dele.',
    '<strong>Quando o limite da IA no aplicativo acaba:</strong> você continua usando a organização, a agenda, as finanças e os arquivos sem a IA até o mês seguinte.',
    '<strong>Nada é cobrado a mais</strong> por atingir um limite.',
@@ -138,22 +138,22 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   p(`<strong>Teste grátis de ${LEGAL.trialDays} dias</strong>`),
   ul([
    '<strong>Para quem:</strong> contas novas que concluem o cadastro, cadastram um cartão de crédito e autorizam a cobrança automática. É um teste por conta, por cartão e por CPF.',
-   `<strong>O que inclui:</strong> as funções do Completo, com até ${LEGAL.trialWhatsappReplies} respostas pelo WhatsApp e ${LEGAL.trialAppReplies} respostas da IA no aplicativo.`,
-   `<strong>Aviso antes de cobrar:</strong> no 5º dia, avisamos no aplicativo a data e o valor da primeira cobrança, o plano, a frequência das próximas cobranças e como cancelar. O aviso aparece pelo menos ${LEGAL.trialNoticeDays} dias antes da cobrança.`,
-   `<strong>No fim dos ${LEGAL.trialDays} dias:</strong> cobramos no cartão o plano e o período que você escolheu ao começar, e a assinatura passa a renovar. Você pode trocar essa escolha durante o teste.`,
+   `<strong>O que inclui:</strong> todas as funções do plano, com até ${LEGAL.trialWhatsappReplies} respostas pelo WhatsApp e ${LEGAL.trialAppReplies} respostas da IA no aplicativo.`,
+   `<strong>Aviso antes de cobrar:</strong> antes de você começar, a tela mostra o valor e a data da primeira cobrança. No 5º dia, enviamos um único aviso, no aplicativo ou no WhatsApp, com a data, o valor e como cancelar. Essas informações ficam sempre em Planos.`,
+   `<strong>No fim dos ${LEGAL.trialDays} dias:</strong> cobramos no cartão o período que você escolheu ao começar, e a assinatura passa a renovar. Você pode trocar essa escolha durante o teste.`,
    '<strong>Se cancelar antes do fim:</strong> nada é cobrado, e o acesso termina no último dia do teste.'
   ]),
   p('<strong>Pagamento e renovação</strong>'),
   ul([
-   '<strong>Cartão de crédito:</strong> renova automaticamente a cada 30 ou 365 dias, no valor do plano, até você cancelar. A data e o valor da próxima cobrança aparecem em Planos.',
+   '<strong>Cartão de crédito:</strong> renova automaticamente a cada 30, 90 ou 365 dias, no valor e nas parcelas do período escolhido, até você cancelar. A data e o valor da próxima cobrança aparecem em Planos.',
    `<strong>Renovação do plano anual:</strong> avisamos com pelo menos ${LEGAL.annualNoticeDays} dias de antecedência a data, o valor e como cancelar.`,
    '<strong>PIX:</strong> pagamento único, sem teste grátis. Libera os dias do período e não renova sozinho. Pagando antes do fim, os dias do mesmo plano se somam ao seu acesso.',
    `<strong>Verificação do cartão:</strong> cobramos ${brlText(LEGAL.cardVerifyCents)} e estornamos na mesma hora. O estorno pode levar alguns dias para aparecer na fatura, conforme o banco.`,
    `<strong>Cartão recusado:</strong> tentamos de novo após ${LEGAL.renewalRetryDays.join(', ').replace(/, (\d+)$/,' e $1')} dias e avisamos no aplicativo. Sem pagamento, as funções do plano ficam suspensas até você regularizar. Seus dados continuam guardados.`,
    '<strong>Dados do cartão:</strong> o número e o código de segurança seguem com criptografia para a Six7Pay e não são guardados pela Mentra. Guardamos só o código de cobrança da Six7Pay, a bandeira, os 4 últimos números, a validade e os dados do titular exigidos para a cobrança (nome, CPF, telefone e endereço).'
   ]),
-  p('<strong>Mudar de plano.</strong> Você pode trocar de plano ou de período quando quiser. A troca vale a partir da próxima cobrança. Até lá, continuam o plano e os limites atuais.'),
-  p('<strong>Clientes que assinaram antes desta versão.</strong> Quem tinha um período pago ou um teste grátis em andamento mantém o preço, a duração e os limites contratados até o fim desse período. A cobrança em um plano novo só acontece se você escolher um deles. Sem escolha, a renovação para, nada é cobrado e seus dados continuam guardados.'),
+  p('<strong>Mudar de período.</strong> Você pode trocar de período quando quiser. A troca vale a partir da próxima cobrança.'),
+  p('<strong>Clientes que assinaram antes desta versão.</strong> Quem tinha um período pago ou um teste grátis em andamento mantém o preço, a duração e os limites contratados até o fim desse período. A cobrança no plano novo só acontece se você escolher um período. Sem escolha, a renovação para, nada é cobrado e seus dados continuam guardados.'),
   p('<strong>Onde contratar.</strong> A contratação é feita somente pelo site, em Planos, com pagamento processado pela Six7Pay. Os aplicativos da App Store e do Google Play não vendem assinaturas. A situação do seu acesso, a próxima cobrança e a data de término aparecem em Planos e em Meu espaço.')
  ]},
  {id:'cancelamento',title:'5. Cancelamento e arrependimento',body:[

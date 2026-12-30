@@ -7,16 +7,16 @@ export const monthOf=now=>new Date(now).toISOString().slice(0,7);
 const SUB='SELECT plan,offer,renewal_offer,status,current_period_end,trial_ends_at FROM subscriptions WHERE user_id=?';
 
 /**
- * Limites em vigor. No teste grátis valem os do Completo com a cota do teste, seja qual for o plano escolhido
- * para depois. Quem assinou antes dos planos novos tem uma cota única para os dois canais (pooled).
- * Outras áreas (ex.: Mentra Futuro) leem os limites daqui, nunca de subscriptions.plan.
+ * Limites em vigor. No teste grátis tudo está liberado, com a cota do teste.
+ * Quem assinou antes dos planos novos tem uma cota única para os dois canais (pooled).
+ * O Mentra Futuro está incluído, sem limite de simulações (server/future.mjs).
  */
 export function entitlement(sub,plans,now=Date.now()){
  const plan=planOf(plans,sub);if(!plan)return null;
- if(!plan.appMonthly)return plan.monthlyRequests?{kind:'legacy',tier:null,name:plan.name,period:monthOf(now),pooled:plan.monthlyRequests,limits:{app:plan.monthlyRequests,whatsapp:plan.monthlyRequests,futureMonthly:0}}:null;
- const trial=sub.offer&&sub.trial_ends_at>now&&(sub.current_period_end<=sub.trial_ends_at||!plan.whatsappMonthly);
- if(trial)return {kind:'trial',tier:'completo',name:'Teste grátis',period:'trial:'+sub.trial_ends_at,pooled:null,limits:{...TRIAL,futureMonthly:0}};
- return {kind:'plan',tier:plan.tier,name:plan.tierName,period:monthOf(now),pooled:null,limits:{app:plan.appMonthly,whatsapp:plan.whatsappMonthly,futureMonthly:plan.futureMonthly}};
+ if(!plan.appMonthly)return plan.monthlyRequests?{kind:'legacy',tier:null,name:plan.name,period:monthOf(now),pooled:plan.monthlyRequests,limits:{app:plan.monthlyRequests,whatsapp:plan.monthlyRequests}}:null;
+ const trial=sub.offer&&sub.trial_ends_at>now&&sub.current_period_end<=sub.trial_ends_at;
+ if(trial)return {kind:'trial',tier:plan.tier,name:'Teste grátis',period:'trial:'+sub.trial_ends_at,pooled:null,limits:{...TRIAL}};
+ return {kind:'plan',tier:plan.tier,name:plan.tierName,period:monthOf(now),pooled:null,limits:{app:plan.appMonthly,whatsapp:plan.whatsappMonthly}};
 }
 export async function accountEntitlement(db,userId,plans,now=Date.now()){
  const sub=await db.prepare(SUB).bind(userId).first();
@@ -64,4 +64,4 @@ export function limitMessage(ent,channel){
  if(ent.kind==='trial')return `Você usou as ${ent.limits.whatsapp} respostas de WhatsApp do teste grátis. Continue comigo pelo chat do aplicativo: está tudo lá.`;
  return `Você chegou ao limite de respostas pelo WhatsApp deste mês. Continue comigo pelo chat do aplicativo: está tudo lá. Por aqui, a contagem recomeça no dia 1º.`;
 }
-export const NO_WHATSAPP='O seu plano não inclui conversar com a Mentra pelo WhatsApp. Pelo aplicativo, está tudo disponível. Para usar também por aqui, mude para o plano Completo em Planos.';
+export const NO_WHATSAPP='O seu plano não inclui conversar com a Mentra pelo WhatsApp. Pelo aplicativo, está tudo disponível.';

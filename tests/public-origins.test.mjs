@@ -18,14 +18,14 @@ function setup(t,extra={}){
  };
  return {DB,call};
 }
-const account={name:'Pessoa Teste',email:'origem@example.test',password:'synthetic-origin-password',plan:'essencial_mensal',acceptTerms:true};
+const account={name:'Pessoa Teste',email:'origem@example.test',password:'synthetic-origin-password',plan:'mentra_mensal',acceptTerms:true};
 
 test('cadastro e PIX funcionam pelo domínio próprio e pelo endereço da Vercel',async t=>{
  const {DB,call}=setup(t);
- t.mock.method(globalThis,'fetch',async(url,options={})=>{assert.equal(options.redirect,'manual');if(/\/qrcode$/.test(new URL(url).pathname))return Response.json({qrcode:'data:image/png;base64,AA=='});return Response.json({_id:'6aa5d6ac5f5fc577ba66174a',status:'PENDING',emv:'000201',establishment:{id:440627},amount:4990,original_amount:4990});});
+ t.mock.method(globalThis,'fetch',async(url,options={})=>{assert.equal(options.redirect,'manual');if(/\/qrcode$/.test(new URL(url).pathname))return Response.json({qrcode:'data:image/png;base64,AA=='});return Response.json({_id:'6aa5d6ac5f5fc577ba66174a',status:'PENDING',emv:'000201',establishment:{id:440627},amount:9900,original_amount:9900});});
  const user=await call('register',account);
  assert.equal(user.status,200,JSON.stringify(user.body));
- const pix=await call('six7pay/checkout',{plan:'essencial_mensal',acceptTerms:true},{cookie:user.cookie});
+ const pix=await call('six7pay/checkout',{plan:'mentra_mensal',acceptTerms:true},{cookie:user.cookie});
  assert.equal(pix.status,200,JSON.stringify(pix.body));
  assert.equal(DB.sql.prepare('SELECT COUNT(*) AS n FROM six7pay_orders').get().n,1);
  const other=await call('register',{...account,email:'vercel@example.test'},{origin:vercel});

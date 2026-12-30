@@ -1,13 +1,13 @@
--- Três planos (Essencial, Completo e Premium), teste grátis de 7 dias e limites separados de app e WhatsApp.
+-- Um plano em três períodos (mensal, trimestral e anual), teste grátis de 7 dias e limites separados de app e WhatsApp.
 -- Só acrescenta colunas e uma tabela: o código anterior continua funcionando com este banco.
 -- A migração 0021 é a do Mentra Futuro.
 
--- Oferta contratada (ex.: completo_mensal). NULL = contratou antes dos planos novos e mantém preço e
+-- Oferta contratada (ex.: mentra_mensal). NULL = contratou antes dos planos novos e mantém preço e
 -- limites até o fim do período já pago. subscriptions.plan segue preenchido por causa do CHECK antigo.
 ALTER TABLE subscriptions ADD COLUMN offer TEXT;
 -- Troca de plano agendada: vale a partir da próxima cobrança.
 ALTER TABLE subscriptions ADD COLUMN renewal_offer TEXT;
--- Aviso do fim do teste já enviado junto de uma resposta do WhatsApp.
+-- Aviso do fim do teste já visto no app ou enviado junto de uma resposta do WhatsApp.
 ALTER TABLE subscriptions ADD COLUMN trial_notice_at INTEGER;
 
 ALTER TABLE six7pay_orders ADD COLUMN offer TEXT;

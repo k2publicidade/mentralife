@@ -52,7 +52,7 @@ try{
     target.textContent='';button.disabled=true;
     try{
      const result=await send('card/plan',planPayload(form));
-     reloadWith(result.startsAt?`Plano escolhido. A troca vale a partir de ${new Date(result.startsAt).toLocaleDateString('pt-BR')}, na próxima cobrança.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':'A cobrança está em análise pela operadora. Assim que for confirmada, seu acesso é liberado.');
+     reloadWith(result.startsAt?`Tudo certo. A troca vale a partir de ${new Date(result.startsAt).toLocaleDateString('pt-BR')}, na próxima cobrança.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':'A cobrança está em análise pela operadora. Assim que for confirmada, seu acesso é liberado.');
     }catch(error){target.textContent=error.message;button.disabled=false;}
     return;
    }
@@ -63,6 +63,8 @@ try{
    catch(error){const target=document.querySelector('#account-error');if(target)target.textContent=error.message;}
   },true);
   document.addEventListener('click',async event=>{
+   const seen=event.target.closest?.('[data-notice-seen]');
+   if(seen){seen.disabled=true;try{await send('card/notice',{});if(platform.billing)platform.billing.notice=null;seen.closest('.billing-notice')?.remove();}catch{seen.disabled=false;}return;}
    const guide=event.target.closest?.('[data-trial-guide="hide"]');
    if(guide){hideTrialGuide(platform);guide.closest('.trial-guide')?.remove();return;}
    const cardAction=event.target.closest?.('[data-card-action]');

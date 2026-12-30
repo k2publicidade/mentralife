@@ -5,7 +5,7 @@ import {DEFAULT_OFFERS} from '../server/catalog.mjs';
 import {plansMarkup} from '../dist/platform.mjs';
 
 const plans=DEFAULT_OFFERS.filter(p=>p.onSale);
-const subscription={plan:'essencial_mensal',status:'pending'};
+const subscription={plan:'mentra_mensal',status:'pending'};
 
 test('app nativo não exibe preço nem inicia checkout externo (App Store 3.1.1 / Play Billing)',()=>{
  globalThis.mentraNative=true;
@@ -19,7 +19,7 @@ test('app nativo não exibe preço nem inicia checkout externo (App Store 3.1.1 
 });
 
 test('web mantém o fluxo de pagamento',()=>{
- assert.match(plansMarkup(subscription,plans,{},true),/Pagar 1 mês com PIX · R\$\s49,90/);
+ assert.match(plansMarkup(subscription,plans,{},true),/Pagar 1 mês com PIX · R\$\s99,00/);
 });
 
 test('runtime nativo e bootstrap não abrem checkout',()=>{
