@@ -9,6 +9,8 @@ export function planActive(subscription={},now=Date.now()){
 
 export function needsPlanPrompt(platform,now=Date.now()){
  if(!platform?.user||platform.user.role==='admin')return false;
+ // Com o cartão ligado, quem está sem plano fica na página do cartão (access-gate.mjs), sem aviso por cima.
+ if(platform.billing?.cardEnabled)return false;
  return !planActive(platform.subscription||{},now);
 }
 

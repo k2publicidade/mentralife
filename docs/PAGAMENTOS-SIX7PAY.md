@@ -110,3 +110,12 @@ Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card
 - A tela lista os últimos 100 pedidos com conta, plano, valor e situação. Mostra também o saldo disponível e o saldo a liberar na Six7Pay e se o checkout está ligado.
 - **Estornar** pede confirmação e chama `POST /paytime/transactions/<id>/reversal` com o valor integral e `Idempotency-Key: estorno-<pedido>`. Repetir o pedido não gera um segundo estorno. Os dias liberados por aquele pagamento saem da assinatura (fica `canceled` se não sobrar período) e o estorno é registrado em `payment_events` e na Atividade.
 - Estornos ou chargebacks feitos direto no painel da Six7Pay também são detectados. O cron reconsulta cada pagamento confirmado a cada 6 h durante 35 dias e aplica o mesmo ajuste uma única vez.
+
+## Sem plano ativo, o app não abre
+
+Decisão de 30/12/2026: depois do cadastro vem a página do cartão (`dist/access-gate.mjs`), e o app só abre quando os 7 dias começam ou um pagamento é aprovado.
+
+- A trava é do servidor: `accessLocked` em `server/card.mjs`. Sem plano ativo, toda gravação responde 402, menos as rotas de `UNLOCKED` em `server/worker.mjs` (cartão, conta, sair, relato e abrir documento compartilhado). Leitura, exportação e exclusão continuam.
+- Não trava: administração, acesso liberado sem data final, e qualquer conta enquanto `SIX7PAY_CARD` estiver desligado.
+- No fim do teste, com cartão e renovação ligados, há até 2 horas de tolerância enquanto a cobrança não responde.
+- No app das lojas a página não mostra preço, formulário nem link de compra.

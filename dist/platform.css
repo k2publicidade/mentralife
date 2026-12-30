@@ -56,3 +56,25 @@
 /* Autorização discreta, mas legível: letra pequena com contraste, junto do botão. */
 .card-form .legal-accept{font-size:12px;line-height:1.45;gap:8px;color:var(--muted);align-items:flex-start}
 .card-form .legal-accept input[type="checkbox"]{width:16px;height:16px;min-width:16px;flex-basis:16px;margin-top:1px}
+/* Entrada sem plano ativo (access-gate.mjs): a página do cartão no lugar do app. */
+.gate{max-width:1080px}
+.gate .gate-top{display:flex;align-items:center;gap:12px;height:auto;min-height:0;padding:0 0 20px;margin-bottom:32px}
+.gate .gate-top .portal-brand{order:-1;margin-right:auto}
+.gate [hidden]{display:none!important}
+.gate .notice{margin:0}
+.gate .card-form label{margin:0;align-content:start}
+.gate .card-form fieldset .form-help{margin:0 0 12px}
+.gate .card-form label input:not([type=radio]):not([type=checkbox]),.gate .card-form label select{margin-top:6px}
+.gate-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;align-items:start}
+.gate-intro h1{margin:0 0 12px}
+.gate-intro>p{font-size:18px;line-height:1.55;margin:0 0 20px}
+.gate-points{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.gate-points li{padding-left:28px;position:relative}
+.gate-points li::before{content:"✓";position:absolute;left:0;color:var(--green,#2f6f57);font-weight:700}
+.gate-main{display:grid;gap:16px}
+.gate-switch{margin:14px 0 0;font-size:14px;color:var(--muted);text-align:center}
+.gate-account{margin:40px 0 24px;border-top:1px solid var(--line);padding-top:8px}
+.gate-account>summary{cursor:pointer;padding:12px 0;min-height:44px;color:var(--muted)}
+.gate-account .button-row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 20px}
+@media(max-width:860px){.gate-grid{grid-template-columns:1fr;gap:24px}.gate .gate-top{margin-bottom:24px}}
+@media(max-width:480px){.gate .portal-brand small{display:none}}

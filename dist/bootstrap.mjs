@@ -7,6 +7,7 @@ import {openDraftStore,memoryDraftStore} from './draft-store.mjs';
 import {createSyncController} from './sync-controller.mjs';
 import {installSyncUI} from './sync-ui.mjs';
 import {installPlanPrompt} from './plan-prompt.mjs';
+import {installGate} from './access-gate.mjs';
 import {cardPayload,maskCardInput,planPayload,consentPrice} from './card-ui.mjs';
 try{
  const platform=await startPlatform();
@@ -16,6 +17,12 @@ try{
   platform.data=accountState(platform.data,platform.user);window.mentraPlatform=platform;void globalThis.mentraNativeCalendar?.resume().catch(()=>{});void globalThis.mentraNativePush?.resume().catch(()=>{});setTimeZone(platform.data.profile.timeZone||'');
   let store;try{store=await openDraftStore();}catch{store=memoryDraftStore();}
   let syncUI;
+  if(platform.accessLocked){
+   // Sem plano ativo o app não abre: fica a página do cartão. Cópias locais não enviadas continuam no aparelho.
+   let notice='';try{const raw=sessionStorage.getItem('mentra-account-notice');if(raw){sessionStorage.removeItem('mentra-account-notice');const note=JSON.parse(raw);if(Date.now()-note.at<120000)notice=note.message;}}catch{}
+   installGate(platform,{root:document.querySelector('#app'),send,store,notice});
+   syncUI={update(){},runAfterSync:async action=>{await action();return true;},clearCopies:()=>store.clearUser(platform.user.id)};
+  }else{
   const sync=createSyncController({userId:platform.user.id,revision:platform.revision,store,write:payload=>api('state',{method:'PUT',body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)}),onStatus:value=>syncUI?.update(value)});
   window.mentraSave=sync;
   await import('./app.js');
@@ -24,6 +31,7 @@ try{
   try{const raw=sessionStorage.getItem('mentra-account-notice');if(raw){sessionStorage.removeItem('mentra-account-notice');const note=JSON.parse(raw);if(Date.now()-note.at<120000)setTimeout(()=>{const box=document.querySelector('#account-error')||document.querySelector('#billing-error')||document.querySelector('#payment-error');if(box){box.textContent=note.message;box.classList.add('form-success');}},300);}}catch{}
   // Sem plano ativo, toda entrada na conta (login ou abertura do app) mostra o convite para ativar o plano.
   installPlanPrompt(platform);
+  }
   // Cartão: máscaras ao digitar, teste grátis, troca de cartão e assinatura com renovação automática.
   document.addEventListener('input',event=>{if(event.target.closest?.('#card-form'))maskCardInput(event.target);});
   document.addEventListener('change',event=>{const form=event.target.name==='plan'&&event.target.closest?.('#card-form,#plan-form');if(form)consentPrice(form,platform.plans||[]);});
@@ -37,6 +45,7 @@ try{
     target.textContent='';button.disabled=true;const label=button.textContent;button.textContent='Verificando o cartão…';
     try{
      const result=await send(mode==='trial'?'card/trial':'card',cardPayload(form));
+     if(platform.accessLocked&&(mode==='trial'||result.charged))history.replaceState(null,'','#/hoje');
      reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão salvo. A renovação automática está ativa.');
     }catch(error){target.textContent=error.message;button.disabled=false;button.textContent=label;}
     return;
@@ -48,6 +57,7 @@ try{
     target.textContent='';button.disabled=true;
     try{
      const result=await send('card/plan',planPayload(form));
+     if(platform.accessLocked&&result.charged)history.replaceState(null,'','#/hoje');
      reloadWith(result.startsAt?`Tudo certo. A troca vale a partir de ${new Date(result.startsAt).toLocaleDateString('pt-BR')}, na próxima cobrança.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':'A cobrança está em análise pela operadora. Assim que for confirmada, seu acesso é liberado.');
     }catch(error){target.textContent=error.message;button.disabled=false;}
     return;

@@ -16,7 +16,7 @@ import {loadPlans,sellable,signupOffer,validateCatalog} from './catalog.mjs';
 import {accountEntitlement,usageInfo} from './usage.mjs';
 import {six7payAdminList,six7payCheckout,six7payConfigured,six7payOrder,six7payReady,six7payReconcile,six7payRefund,six7payWithdraw,six7payWithdrawalInfo} from './six7pay.mjs';
 import {LEGAL} from '../dist/legal.mjs';
-import {cardConfigured,billingInfo,cardPlan,cardRemove,cardRenewal,cardRenewals,cardTrial,cardUpdate} from './card.mjs';
+import {accessLocked,cardConfigured,billingInfo,cardPlan,cardRemove,cardRenewal,cardRenewals,cardTrial,cardUpdate} from './card.mjs';
 import {processEmails} from './email.mjs';
 import {deleteAccount,eraseAccountData,recordConsent} from './account.mjs';
 const enc=new TextEncoder();
@@ -35,6 +35,8 @@ async function audit(db,user,action){await db.prepare('INSERT INTO audit_log VAL
 // Marco Civil da Internet, art. 15: IP, data e hora de acesso guardados por 6 meses.
 async function access(db,req,userId,event){await db.prepare('INSERT INTO access_log(id,user_id,event,ip,created_at) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),userId,event,req.headers.get('CF-Connecting-IP')||null,Date.now()).run();}
 const publicUser=u=>({id:u.id,email:u.email,name:u.name,role:u.role,termsVersion:u.terms_version||null,termsAccepted:u.terms_version===LEGAL.termsVersion,aiConsent:Boolean(u.ai_consent_at),healthConsent:Boolean(u.health_consent_at)});
+// Rotas que funcionam sem plano ativo: entrar no plano, cuidar da conta e abrir um documento que alguém compartilhou.
+const UNLOCKED=/^\/api\/(logout|feedback|subscription|card(\/.*)?|six7pay\/.*|account(\/.*)?|document-shares\/(access|download))$/;
 const accepted=value=>value===true||value==='1'||value==='on'||value==='true';
 async function session(req,db){const token=req.headers.get('cookie')?.match(/(?:^|;\s*)mentra_session=([a-f0-9]{64})(?:;|$)/)?.[1];if(!token)return null;return db.prepare('SELECT u.id,u.email,u.name,u.role,u.terms_version,u.ai_consent_at,u.health_consent_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?').bind(await hash(token),Date.now()).first();}
 async function rate(db,key,limit){const bucket=`${key}:${Math.floor(Date.now()/900000)}`;const row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(bucket,Date.now()+900000).first();if(row.count>limit)fail('Muitas tentativas. Tente novamente em 15 minutos.',429);}
@@ -86,6 +88,8 @@ export async function handle(req,env,ctx){
   return json({user:publicUser(user),...(recoveryCode?{recoveryCode}:{})},200,{'Set-Cookie':cookie(token,req)});
  }
  const user=await session(req,db);if(!user)fail('Entre na sua conta para continuar.',401);
+ // Sem plano ativo: ler, exportar e apagar continuam; criar ou usar qualquer área pede o cartão antes.
+ if(!['GET','HEAD','DELETE'].includes(req.method)&&!UNLOCKED.test(path)&&await accessLocked(env,user))fail('Para usar a Mentra, ative seu acesso com um cartão. Saia e abra a Mentra de novo para continuar; seus dados continuam guardados.',402);
  if(path==='/api/feedback'&&req.method==='POST'){
   const b=await body(req),kind=b.kind,page=typeof b.page==='string'?b.page.trim().slice(0,80):'',message=typeof b.message==='string'?b.message.trim():'';
   if(!FEEDBACK_KINDS.includes(kind)||!page||message.length<3||message.length>2000)fail('Escreva entre 3 e 2.000 caracteres e escolha o tipo do relato.');
@@ -142,7 +146,7 @@ export async function handle(req,env,ctx){
   return json(await six7payOrder(env,user));
  }
  const integration=await calendarRoutes(req,env,user)||await documentShareRoutes(req,env,user)||await audioRoute(req,env,user)||await whatsappRoutes(req,env,user)||await gatewayAdminRoutes(req,env,user)||await brainRoutes(req,env,user)||await pushRoutes(req,env,user)||await nativePushRoutes(req,env,user)||await futureRoutes(req,env,user,PLANS);if(integration)return integration;
- if(path==='/api/me'&&req.method==='GET'){const subscription=await db.prepare('SELECT COALESCE(offer,plan) AS plan,status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();if(subscription?.status==='active'&&subscription.current_period_end&&subscription.current_period_end<Date.now())subscription.status='expired';return json({user:publicUser(user),subscription,plans:PLANS.filter(p=>p.onSale||p.id===subscription?.plan),paymentsConfigured:six7payConfigured(env),usage:await usageInfo(db,user.id,await accountEntitlement(db,user.id,PLANS)),withdrawal:await six7payWithdrawalInfo(env,user),billing:await billingInfo(env,user,PLANS),future:await futureInfo(env,user,PLANS),legal:{termsVersion:LEGAL.termsVersion,privacyVersion:LEGAL.privacyVersion}});}
+ if(path==='/api/me'&&req.method==='GET'){const subscription=await db.prepare('SELECT COALESCE(offer,plan) AS plan,status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();if(subscription?.status==='active'&&subscription.current_period_end&&subscription.current_period_end<Date.now())subscription.status='expired';return json({user:publicUser(user),subscription,plans:PLANS.filter(p=>p.onSale||p.id===subscription?.plan),paymentsConfigured:six7payConfigured(env),usage:await usageInfo(db,user.id,await accountEntitlement(db,user.id,PLANS)),accessLocked:await accessLocked(env,user),withdrawal:await six7payWithdrawalInfo(env,user),billing:await billingInfo(env,user,PLANS),future:await futureInfo(env,user,PLANS),legal:{termsVersion:LEGAL.termsVersion,privacyVersion:LEGAL.privacyVersion}});}
  if(path==='/api/account/consents'&&req.method==='POST'){
   await rate(db,`consents:${user.id}`,30);const b=await body(req),changes=[];
   if(b.terms!==undefined){if(b.terms!==true)fail('Os Termos só podem ser aceitos aqui. Para deixar de usar o serviço, exclua a conta.');changes.push(['terms',true]);}
