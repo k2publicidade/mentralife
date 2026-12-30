@@ -16,6 +16,8 @@ import {createVaultUI} from './vault-ui.mjs';
 import {calendarMarkup} from './calendar-ui.mjs';
 import {orderedTasks,setTaskPriority,taskDraft,eventDraft,validCalendarDate,moveMonth,localToday,addDays} from './organizer.mjs';
 import {plansMarkup,accountMarkup,send as platformSend} from './platform.mjs';
+import {billingNoticeMarkup} from './plan-offers.mjs';
+import {trialChatMessage} from './trial-guide.mjs';
 import {consentGateMarkup,consentMissing} from './consent-ui.mjs';
 import {emptyHealth} from './health-core.mjs';
 import {initialState,STORAGE_KEY,DEMO_DATE,id,money,escapeHtml as esc,parseMoney,totals,PATHS,makePlan,planProgress,classifyCapture,confirmCapture,scriptReply} from './core.mjs';
@@ -52,7 +54,14 @@ const safeDate=(date)=>{const d=new Date(`${date}T12:00:00`);return Number.isNaN
 function save(){if(window.mentraSave)return window.mentraSave(state);try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));return true;}catch{toast('Não foi possível salvar neste navegador. A demonstração continua aberta.');return false;}}
 function toast(message){if(window.mentraPlatform)message=message.replace('Exemplo salvo neste navegador.','Alteração preparada para sincronização.').replace('Plano salvo neste navegador.','Plano preparado para sincronização.');$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),4000);}
 function brand(){return `<a class="brand" href="#/hoje" aria-label="Mentra Life, início"><i class="brand-mark" aria-hidden="true"><img src="assets/mentra-logo-256.webp" width="256" height="256" alt=""></i><span>mentra<small>L I F E</small></span></a>`;}
+// Teste grátis: a mensagem do dia chega dentro da conversa, uma vez, e a Mentra lembra dela ao responder.
+function trialArrives(){
+ const platform=window.mentraPlatform;if(page()!=='mentra'||!platform?.billing?.inTrial||chatPending||state.messages.at(-1)?.role==='user')return;
+ const message=trialChatMessage({...platform.billing,renews:Boolean(platform.billing.nextCharge),future:futureEnabled()},{date:operationDate(),name:platform.user?.name,state});if(!message)return;
+ state.messages.push({id:message.id,role:message.role,text:message.text});if(save()===false)state.messages.pop();
+}
 function render(){
+ trialArrives();
  const current=page(),known=[...navs.map(n=>n[0]),'perfil','planos','menu','projetos',...(window.mentraPlatform?[]:['entrega'])];if(!known.includes(current)){route='hoje';history.replaceState(null,'','#/hoje');}
  const activeAction=document.activeElement?.closest?.('#main-content [data-action]');
  financeSheetUI.unmount();
@@ -73,7 +82,7 @@ function render(){
 function taskList(limit=100){const tasks=(window.mentraPlatform?orderedTasks(state.tasks):state.tasks).slice(0,limit);return tasks.length?`<ul class="task-list">${tasks.map(t=>`<li class="task ${t.done?'done':''}"><button class="check-button" role="checkbox" aria-checked="${t.done}" aria-label="${t.done?'Reabrir':'Concluir'} ${esc(t.title)}" data-action="toggle-task" data-id="${t.id}">${t.done?icon('check'):''}</button><div><h3>${esc(t.title)}</h3><span>${esc(t.category)}${window.mentraPlatform&&t.dueDate?' · '+safeDate(t.dueDate):''}</span>${window.mentraPlatform?`<div class="task-options"><button class="text-link" data-action="priority-task" data-id="${esc(t.id)}" aria-pressed="${!!t.priority}" ${t.done?'disabled':''}>${t.priority?'★ Prioridade':'☆ Priorizar'}</button><button class="text-link" data-action="postpone-task" data-id="${esc(t.id)}" ${t.done?'disabled':''}>Adiar</button></div>`:''}</div>${button(icon('edit'),'edit-task','icon-button',`data-id="${t.id}" aria-label="Editar ${esc(t.title)}"`)}</li>`).join('')}</ul>`:empty('Tudo mais leve por aqui.','Adicione uma pequena ação para começar.');}
 function today(){
  const active=(Array.isArray(state.journeys)?state.journeys:[]).find(j=>j?.status==='active'&&typeof j.id==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(j.id));
- return renderHoje({state,esc,icon,money,today:operationDate(),month:financialSummary(state,{month:operationDate().slice(0,7)}),moment:momentsUI.homeMoment(),momentOf:momentsUI.homeMoment,journey:active?{id:active.id,title:journeyProgress(active).nextStep?.title||active.title}:null,future:futureEnabled()});
+ return renderHoje({state,esc,icon,money,today:operationDate(),month:financialSummary(state,{month:operationDate().slice(0,7)}),moment:momentsUI.homeMoment(),momentOf:momentsUI.homeMoment,aviso:window.mentraPlatform?billingNoticeMarkup(window.mentraPlatform.billing):'',journey:active?{id:active.id,title:journeyProgress(active).nextStep?.title||active.title}:null,future:futureEnabled()});
 }
 function assistantMessage(text){
  const lines=String(text).replace(/\r\n?/g,'\n')

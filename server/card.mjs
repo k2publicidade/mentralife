@@ -1,11 +1,12 @@
-// Cartão de crédito na Six7Pay: teste grátis de 30 dias com cartão vinculado e renovação automática.
+// Cartão de crédito na Six7Pay: teste grátis de 7 dias com cartão vinculado e renovação automática.
 //
 // - O número do cartão passa pelo Worker só para ir à Six7Pay; nunca é gravado nem registrado em log.
 // - A Six7Pay só devolve o token numa cobrança real: o cartão é verificado com R$ 1,00, estornado na hora.
 // - No fim de cada período a renovação cobra o plano pelo token, com o mesmo pedido do PIX
 //   (six7pay_orders, method='card'), que já cobre estorno, arrependimento, retenção e o /admin.
+// - Quem assinou antes dos planos atuais (offer vazio) não é cobrado sem escolher um plano novo.
 import {problem,randomCode} from './integration-utils.mjs';
-import {chargeFor,promoEligible,loadPlans} from './catalog.mjs';
+import {loadPlans,neverPaid,sellable} from './catalog.mjs';
 import {six7payInternals as S,six7payReady} from './six7pay.mjs';
 import {LEGAL} from '../dist/legal.mjs';
 
@@ -90,7 +91,7 @@ async function reverseVerification(env,row){
 async function verifyCard(env,user,parsed){
  const db=env.DB,now=Date.now(),id=randomCode().slice(0,24),ref='mentra-cv-'+id;
  const bucket=`card:${user.id}:${Math.floor(now/hour)}`,count=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(bucket,now+hour).first();
- if(count.count>CARD.attemptsPerHour)problem('Muitas tentativas com cartão. Aguarde uma hora ou pague com PIX.',429);
+ if(count.count>CARD.attemptsPerHour)problem('Muitas tentativas com cartão. Aguarde uma hora e tente de novo.',429);
  await db.prepare("INSERT INTO card_verifications(id,user_id,amount,status,created_at,updated_at) VALUES(?,?,?,'creating',?,?)").bind(id,user.id,CARD.verifyCents,now,now).run();
  const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:CARD.verifyCents,installments:1,interest:'STORE',reference_id:ref,client:parsed.client,card:{...parsed.card,create_token:true}},ref);
  const mark=(status,extra={})=>db.prepare('UPDATE card_verifications SET status=?,transaction_id=COALESCE(?,transaction_id),detail=?,updated_at=? WHERE id=?').bind(status,extra.tx??null,extra.detail??null,Date.now(),id).run();
@@ -98,18 +99,18 @@ async function verifyCard(env,user,parsed){
   await mark('unknown');
   problem('Não conseguimos confirmar o cartão agora. Aguarde alguns minutos antes de tentar de novo. Se aparecer uma cobrança de R$ 1,00, ela será estornada.',502);
  }
- if(result.status===401||result.status===403){await mark('failed',{detail:'credencial recusada ('+result.status+')'});console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));problem('O pagamento com cartão está indisponível agora. Tente mais tarde ou pague com PIX.',503);}
+ if(result.status===401||result.status===403){await mark('failed',{detail:'credencial recusada ('+result.status+')'});console.error(JSON.stringify({event:'six7pay_card_auth_failed',status:result.status}));problem('O pagamento com cartão está indisponível agora. Tente mais tarde.',503);}
  if(result.status>=400){const detail=providerMessage(result.data);await mark('failed',{detail});problem('O cartão foi recusado'+(detail?': '+detail:'.')+' Confira os dados ou use outro cartão.',402);}
  const tx=S.transactionId(result.data),status=S.statusOf(result.data),token=tokenOf(result.data);
  if(!S.PAID.includes(status)){
   const detail=authPending(result.data)?'autenticação 3DS pedida pelo banco':providerMessage(result.data)||status||'recusado';
   await mark('failed',{tx,detail});
-  problem(authPending(result.data)?'Seu banco pediu uma autenticação extra que ainda não está disponível aqui. Use outro cartão ou pague com PIX.':'O cartão foi recusado. Confira os dados ou use outro cartão.',402);
+  problem(authPending(result.data)?'Seu banco pediu uma autenticação extra que ainda não está disponível aqui. Use outro cartão.':'O cartão foi recusado. Confira os dados ou use outro cartão.',402);
  }
  await mark('approved',{tx});
  const row={id,transaction_id:tx,amount:CARD.verifyCents};
  if(tx)await reverseVerification(env,row);
- if(!token){await mark(tx?'reversal_pending':'failed',{tx,detail:'sem token'});console.error(JSON.stringify({event:'card_token_missing',id}));problem('Não foi possível vincular este cartão agora. Tente de novo em alguns minutos ou pague com PIX.',502);}
+ if(!token){await mark(tx?'reversal_pending':'failed',{tx,detail:'sem token'});console.error(JSON.stringify({event:'card_token_missing',id}));problem('Não foi possível vincular este cartão agora. Tente de novo em alguns minutos.',502);}
  return {token,transaction:tx};
 }
 
@@ -118,7 +119,7 @@ export async function trialEligible(db,userId){
  const sub=await db.prepare('SELECT status,current_period_end,trial_ends_at FROM subscriptions WHERE user_id=?').bind(userId).first();
  if(!sub||sub.trial_ends_at!=null)return false;
  if(sub.status==='active'&&(sub.current_period_end==null||sub.current_period_end>Date.now()))return false;
- return promoEligible(db,userId);
+ return neverPaid(db,userId);
 }
 
 async function saveCard(env,user,parsed,token,now){
@@ -128,11 +129,14 @@ async function saveCard(env,user,parsed,token,now){
   .bind(user.id,token,parsed.view.brand,parsed.view.last4,parsed.view.expMonth,parsed.view.expYear,parsed.view.holder,await fingerprint(env,'card:'+parsed.number),JSON.stringify(parsed.client),now,now,now);
 }
 
-/** Cadastra o cartão (verificação de R$ 1,00 estornada) e libera 30 dias grátis com renovação automática. */
+/**
+ * Cadastra o cartão (verificação de R$ 1,00 estornada) e libera os dias grátis.
+ * O plano escolhido só é cobrado quando o teste termina.
+ */
 export async function cardTrial(env,user,body,plans){
- if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Use o PIX.',503);
- const plan=plans.find(p=>p.id===body?.plan);if(!plan?.priceCents)problem('Escolha um plano disponível.');
- if(body?.authorizeRenewal!==true)problem('Para liberar o teste grátis, autorize a cobrança automática no fim dos 30 dias.');
+ if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Tente mais tarde.',503);
+ const plan=sellable(plans,body?.plan);if(!plan)problem('Escolha um plano disponível.');
+ if(body?.authorizeRenewal!==true)problem('Para liberar o teste grátis, autorize a cobrança automática no fim dos '+CARD.trialDays+' dias.');
  const db=env.DB;
  if(!await trialEligible(db,user.id))problem('Esta conta não tem direito ao teste grátis. Escolha um plano para continuar.',409);
  const parsed=parseCard(body,user);
@@ -142,8 +146,8 @@ export async function cardTrial(env,user,body,plans){
  const now=Date.now(),end=now+CARD.trialDays*day;
  const [,started]=await db.batch([
   await saveCard(env,user,parsed,token,now),
-  db.prepare(`UPDATE subscriptions SET plan=?,status='active',current_period_end=?,trial_ends_at=?,auto_renew=1,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL
-   WHERE user_id=? AND trial_ends_at IS NULL RETURNING current_period_end`).bind(plan.id,end,end,user.id),
+  db.prepare(`UPDATE subscriptions SET plan=?,offer=?,renewal_offer=NULL,status='active',current_period_end=?,trial_ends_at=?,auto_renew=1,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL
+   WHERE user_id=? AND trial_ends_at IS NULL RETURNING current_period_end`).bind(plan.plan,plan.id,end,end,user.id),
   db.prepare('INSERT OR IGNORE INTO trial_claims(key,created_at) VALUES(?,?),(?,?)').bind(keys[0],now,keys[1],now),
   db.prepare("INSERT INTO audit_log(id,user_id,action,created_at) VALUES(?,?,'card_trial_started',?)").bind(crypto.randomUUID(),user.id,now)
  ]);
@@ -156,33 +160,65 @@ export async function cardTrial(env,user,body,plans){
  * Sem acesso ativo (cliente antigo, sem direito ao teste), cobra o plano escolhido na hora.
  */
 export async function cardUpdate(env,user,body,plans=[]){
- if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Use o PIX.',503);
+ if(!cardConfigured(env))problem('O cadastro de cartão ainda não está disponível. Tente mais tarde.',503);
  if(body?.authorizeRenewal!==true)problem('Autorize a cobrança automática para vincular o cartão.');
- const db=env.DB,sub=await db.prepare('SELECT status,current_period_end FROM subscriptions WHERE user_id=?').bind(user.id).first();
+ const db=env.DB,sub=await db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first();
  if(sub?.status==='active'&&sub.current_period_end==null)problem('Seu acesso foi liberado pela administração e não precisa de pagamento.',409);
- const active=sub?.status==='active'&&sub.current_period_end>Date.now(),plan=body?.plan===undefined?null:plans.find(p=>p.id===body.plan);
- if(!active&&!plan?.priceCents)problem('Escolha um plano disponível.');
+ const active=sub?.status==='active'&&sub.current_period_end>Date.now(),plan=body?.plan===undefined?null:sellable(plans,body.plan);
+ if(!plan&&(!active||body?.plan!==undefined))problem('Escolha um plano disponível.');
  if(!active&&await db.prepare("SELECT 1 FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown')").bind(user.id).first())problem('Há um pagamento em andamento nesta conta. Aguarde a confirmação antes de usar o cartão.',409);
  const parsed=parseCard(body,user),{token}=await verifyCard(env,user,parsed),now=Date.now();
  await db.batch([
   await saveCard(env,user,parsed,token,now),
   db.prepare('UPDATE subscriptions SET auto_renew=1,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL WHERE user_id=?').bind(user.id),
-  ...(active?[]:[db.prepare("UPDATE subscriptions SET plan=?,current_period_end=CASE WHEN status='active' THEN MAX(COALESCE(current_period_end,0),?) ELSE ? END WHERE user_id=?").bind(plan.id,now,now,user.id)]),
+  ...(active?plan?[schedulePlan(db,sub,plan,now)]:[]:[startNow(db,user.id,plan,now)]),
   db.prepare("INSERT INTO audit_log(id,user_id,action,created_at) VALUES(?,?,'card_updated',?)").bind(crypto.randomUUID(),user.id,now)
  ]);
  if(active)return {card:parsed.view};
- // Sem acesso: a primeira cobrança sai agora, pelo mesmo caminho da renovação.
- const row=await db.prepare('SELECT s.user_id,s.plan,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id WHERE s.user_id=?').bind(user.id).first();
+ return {card:parsed.view,...await firstCharge(env,user,plans,now)};
+}
+
+// Troca agendada: vale na próxima cobrança. No teste grátis, muda só o plano que virá depois dele.
+const inTrial=(sub,now)=>Boolean(sub?.offer&&sub.trial_ends_at>now&&sub.current_period_end<=sub.trial_ends_at);
+function schedulePlan(db,sub,plan,now){
+ if(inTrial(sub,now))return db.prepare('UPDATE subscriptions SET plan=?,offer=?,renewal_offer=NULL WHERE user_id=?').bind(plan.plan,plan.id,sub.user_id);
+ return db.prepare('UPDATE subscriptions SET renewal_offer=? WHERE user_id=?').bind(plan.id===sub.offer?null:plan.id,sub.user_id);
+}
+// O plano só muda quando a cobrança é aprovada (activate); até lá fica como escolha da próxima cobrança.
+const startNow=(db,userId,plan,now)=>db.prepare("UPDATE subscriptions SET renewal_offer=?,current_period_end=CASE WHEN status='active' THEN MAX(COALESCE(current_period_end,0),?) ELSE ? END WHERE user_id=?").bind(plan.id,now,now,userId);
+// Sem acesso ativo: a primeira cobrança sai na hora, pelo mesmo caminho da renovação.
+async function firstCharge(env,user,plans,now){
+ const db=env.DB,row=await db.prepare('SELECT s.user_id,COALESCE(s.renewal_offer,s.offer) AS offer,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id WHERE s.user_id=?').bind(user.id).first();
  await chargeRenewal(env,row,plans,now);
  const after=await db.prepare('SELECT status,current_period_end,renewal_error FROM subscriptions WHERE user_id=?').bind(user.id).first();
  const paid=after.status==='active'&&after.current_period_end>now;
- if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o ou pague com PIX.',402);
- return {card:parsed.view,charged:paid,pending:!paid};
+ if(!paid&&after.renewal_error&&!/análise|conferindo/.test(after.renewal_error))problem(after.renewal_error+' O cartão ficou salvo; troque-o para continuar.',402);
+ return {charged:paid,pending:!paid};
+}
+
+/** Escolhe ou troca o plano com o cartão já cadastrado: na próxima cobrança ou, sem acesso ativo, agora. */
+export async function cardPlan(env,user,body,plans){
+ if(!cardConfigured(env))problem('O pagamento com cartão está indisponível agora. Tente mais tarde.',503);
+ const plan=sellable(plans,body?.plan);if(!plan)problem('Escolha um plano disponível.');
+ if(body?.authorizeRenewal!==true)problem('Autorize a cobrança automática do plano escolhido.');
+ const db=env.DB,now=Date.now(),sub=await db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first();
+ if(!await db.prepare('SELECT 1 FROM payment_methods WHERE user_id=?').bind(user.id).first())problem('Cadastre um cartão para escolher o plano.',409);
+ if(sub?.status==='active'&&sub.current_period_end==null)problem('Seu acesso foi liberado pela administração e não precisa de pagamento.',409);
+ const active=sub.status==='active'&&sub.current_period_end>now;
+ if(await db.prepare("SELECT 1 FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown')").bind(user.id).first())problem('Há um pagamento em andamento nesta conta. Aguarde a confirmação antes de trocar de plano.',409);
+ await db.batch([
+  db.prepare('UPDATE subscriptions SET auto_renew=1,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL WHERE user_id=?').bind(user.id),
+  active?schedulePlan(db,sub,plan,now):startNow(db,user.id,plan,now),
+  db.prepare('INSERT INTO audit_log(id,user_id,action,created_at) VALUES(?,?,?,?)').bind(crypto.randomUUID(),user.id,'card_plan:'+plan.id,now)
+ ]);
+ if(active)return {plan:plan.id,startsAt:sub.current_period_end};
+ return {plan:plan.id,...await firstCharge(env,user,plans,now)};
 }
 
 export async function cardRenewal(env,user,enabled){
  if(typeof enabled!=='boolean')problem('Escolha ativar ou cancelar a renovação.');
  if(enabled&&!await env.DB.prepare('SELECT 1 FROM payment_methods WHERE user_id=?').bind(user.id).first())problem('Cadastre um cartão para ativar a renovação automática.',409);
+ if(enabled&&!await env.DB.prepare('SELECT 1 FROM subscriptions WHERE user_id=? AND COALESCE(renewal_offer,offer) IS NOT NULL').bind(user.id).first())problem('Os planos da Mentra mudaram. Escolha um dos planos atuais para continuar com o cartão.',409);
  await env.DB.batch([
   env.DB.prepare('UPDATE subscriptions SET auto_renew=?,renewal_attempts=0,renewal_next_at=NULL,renewal_error=NULL WHERE user_id=?').bind(enabled?1:0,user.id),
   env.DB.prepare('INSERT INTO audit_log(id,user_id,action,created_at) VALUES(?,?,?,?)').bind(crypto.randomUUID(),user.id,enabled?'auto_renew_on':'auto_renew_off',Date.now())
@@ -199,38 +235,50 @@ export async function cardRemove(env,user){
  return {ok:true};
 }
 
-/** O que Planos e Meu espaço mostram sobre cartão, teste e próxima cobrança. */
-export async function billingInfo(env,user,plans){
+// O teste só é cobrado depois do último dia; as renovações saem até 2 h antes, para o acesso não parar.
+const chargeAt=(sub,now)=>Math.max(now,inTrial(sub,now)?sub.current_period_end:sub.current_period_end-CARD.leadMs);
+/** Aviso no app antes de uma cobrança que a pessoa pode ter esquecido, ou da mudança dos planos antigos. */
+function billingNotice(sub,next,now){
+ if(sub?.status!=='active'||!sub.current_period_end||sub.current_period_end<=now)return null;
+ if(!sub.offer&&!sub.renewal_offer)return {kind:'legacy',at:sub.current_period_end};
+ const left=sub.current_period_end-now;
+ if(inTrial(sub,now))return null; // valor e data ficam em Planos; as mensagens do teste estão em server/trial.mjs
+ if(next?.days>=365&&left<=LEGAL.annualNoticeDays*day)return {kind:'annual',at:next.at,renews:true};
+ return null;
+}
+
+/** O que Planos, Hoje e Meu espaço mostram sobre cartão, teste e próxima cobrança. */
+export async function billingInfo(env,user,plans,now=Date.now()){
  const db=env.DB,[sub,card]=await Promise.all([
-  db.prepare('SELECT plan,status,current_period_end,trial_ends_at,auto_renew,renewal_attempts,renewal_next_at,renewal_error FROM subscriptions WHERE user_id=?').bind(user.id).first(),
+  db.prepare('SELECT * FROM subscriptions WHERE user_id=?').bind(user.id).first(),
   db.prepare('SELECT brand,last4,exp_month,exp_year FROM payment_methods WHERE user_id=?').bind(user.id).first()]);
- const plan=plans.find(p=>p.id===sub?.plan),renews=Boolean(sub?.auto_renew&&card&&sub.current_period_end);
- const charge=renews&&plan?.priceCents?chargeFor(plan,await promoEligible(db,user.id)):null;
+ const next=plans.find(p=>p.id===(sub?.renewal_offer||sub?.offer));
+ const charge=sub?.auto_renew&&card&&sub.current_period_end&&next?.priceCents?{at:chargeAt(sub,now),cents:next.priceCents,plan:next.id,name:next.name,days:next.days,installments:next.installments||1}:null;
  return {
   cardEnabled:cardConfigured(env),trialEligible:cardConfigured(env)&&await trialEligible(db,user.id),trialDays:CARD.trialDays,verifyCents:CARD.verifyCents,
-  inTrial:Boolean(sub?.trial_ends_at&&sub.current_period_end&&sub.current_period_end<=sub.trial_ends_at&&sub.current_period_end>Date.now()),
-  trialEndsAt:sub?.trial_ends_at??null,autoRenew:Boolean(sub?.auto_renew),
+  inTrial:inTrial(sub,now)&&sub.status==='active',trialEndsAt:sub?.trial_ends_at??null,autoRenew:Boolean(sub?.auto_renew),
+  legacy:Boolean(sub&&!sub.offer&&sub.status==='active'),scheduledPlan:sub?.renewal_offer??null,
   card:card?{brand:card.brand,last4:card.last4,expMonth:card.exp_month,expYear:card.exp_year}:null,
-  nextCharge:renews&&charge?{at:Math.max(Date.now(),sub.current_period_end-CARD.leadMs),cents:charge.chargeCents,promotional:charge.promotional,plan:plan.id}:null,
+  nextCharge:charge,notice:billingNotice(sub,charge,now),
   renewalError:sub?.renewal_error??null,renewalAttempts:sub?.renewal_attempts??0
  };
 }
 
 // ---------------------------------------------------------------- renovação automática (cron)
 async function chargeRenewal(env,row,plans,now){
- const db=env.DB,plan=plans.find(p=>p.id===row.plan);
+ const db=env.DB,plan=plans.find(p=>p.id===row.offer);
  const lock=await db.prepare(`UPDATE subscriptions SET renewal_next_at=?,renewal_attempts=renewal_attempts+1 WHERE user_id=? AND auto_renew=1 AND (renewal_next_at IS NULL OR renewal_next_at<=?) RETURNING renewal_attempts`)
   .bind(now+hour,row.user_id,now).first();
  if(!lock)return;
  const retry=async error=>{const wait=CARD.retryDays[lock.renewal_attempts-1];await db.prepare('UPDATE subscriptions SET renewal_next_at=?,renewal_error=? WHERE user_id=?').bind(wait?now+wait*day:null,error,row.user_id).run();};
  if(!plan?.priceCents){await db.prepare("UPDATE subscriptions SET auto_renew=0,renewal_error='Plano indisponível para renovação.' WHERE user_id=?").bind(row.user_id).run();return;}
- const {chargeCents,promotional}=chargeFor(plan,await promoEligible(db,row.user_id)),id=randomCode().slice(0,24);
- const order=await db.prepare(`INSERT INTO six7pay_orders(id,user_id,plan,amount,days,promotional,created_at,expires_at,terms_version,method)
-  SELECT ?,?,?,?,?,?,?,?,(SELECT terms_version FROM users WHERE id=?),'card' WHERE NOT EXISTS(SELECT 1 FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown')) RETURNING *`)
-  .bind(id,row.user_id,plan.id,chargeCents,plan.days,promotional?1:0,now,now+hour,row.user_id,row.user_id).first();
+ const id=randomCode().slice(0,24);
+ const order=await db.prepare(`INSERT INTO six7pay_orders(id,user_id,plan,offer,amount,days,promotional,created_at,expires_at,terms_version,method)
+  SELECT ?,?,?,?,?,?,0,?,?,(SELECT terms_version FROM users WHERE id=?),'card' WHERE NOT EXISTS(SELECT 1 FROM six7pay_orders WHERE user_id=? AND status IN ('creating','pending','unknown')) RETURNING *`)
+  .bind(id,row.user_id,plan.plan,plan.id,plan.priceCents,plan.days,now,now+hour,row.user_id,row.user_id).first();
  if(!order)return;
  let client;try{client=JSON.parse(row.client);}catch{client=null;}
- const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:order.amount,installments:1,interest:'STORE',reference_id:S.reference(order),...(client?{client}:{}),card:{token:row.token}},S.reference(order));
+ const result=await S.call(env,'POST','/paytime/transactions',{payment_type:'CREDIT',amount:order.amount,installments:plan.installments||1,interest:'STORE',reference_id:S.reference(order),...(client?{client}:{}),card:{token:row.token}},S.reference(order));
  if(result.status===0||result.status===202||result.status>=500){
   // Sem resposta definitiva: nunca reenviar. A conciliação do PIX procura pelo reference_id.
   await db.prepare("UPDATE six7pay_orders SET status='unknown' WHERE id=? AND status='creating'").bind(id).run();
@@ -261,9 +309,10 @@ export async function cardRenewals(env,now=Date.now()){
   else if((entry&&S.CLOSED.includes(String(entry.status).toUpperCase()))||(!entry&&now-row.created_at>day))await db.prepare("UPDATE card_verifications SET status='failed',updated_at=? WHERE id=?").bind(now,row.id).run();
  }
  const plans=(await loadPlans(db)).plans;
- const due=(await db.prepare(`SELECT s.user_id,s.plan,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id
-  WHERE s.auto_renew=1 AND s.current_period_end IS NOT NULL AND s.current_period_end<=? AND (s.renewal_next_at IS NULL OR s.renewal_next_at<=?)
-  AND s.renewal_attempts<=? ORDER BY s.current_period_end LIMIT 5`).bind(now+CARD.leadMs,now,CARD.retryDays.length).all()).results;
+ const due=(await db.prepare(`SELECT s.user_id,COALESCE(s.renewal_offer,s.offer) AS offer,p.token,p.client FROM subscriptions s JOIN payment_methods p ON p.user_id=s.user_id
+  WHERE s.auto_renew=1 AND COALESCE(s.renewal_offer,s.offer) IS NOT NULL
+  AND s.current_period_end<=CASE WHEN s.current_period_end<=s.trial_ends_at THEN ? ELSE ? END AND (s.renewal_next_at IS NULL OR s.renewal_next_at<=?)
+  AND s.renewal_attempts<=? ORDER BY s.current_period_end LIMIT 5`).bind(now,now+CARD.leadMs,now,CARD.retryDays.length).all()).results;
  for(const row of due){try{await chargeRenewal(env,row,plans,now);}catch(error){console.warn('card_renewal_failed',{user:row.user_id,reason:String(error?.message||'').slice(0,80)});}}
  await db.prepare('DELETE FROM trial_claims WHERE created_at<?').bind(now-730*day).run();
 }

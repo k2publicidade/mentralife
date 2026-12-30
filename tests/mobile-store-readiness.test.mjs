@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {DEFAULT_OFFERS} from '../server/catalog.mjs';
 import {plansMarkup} from '../dist/platform.mjs';
 
-const plans=[{id:'free',name:'Começo',description:'Base',monthlyRequests:30,priceCents:0},{id:'plus',name:'Impulso',description:'Mais',monthlyRequests:600,priceCents:2990}];
-const subscription={plan:'free',status:'pending'};
+const plans=DEFAULT_OFFERS.filter(p=>p.onSale);
+const subscription={plan:'mentra_mensal',status:'pending'};
 
 test('app nativo não exibe preço nem inicia checkout externo (App Store 3.1.1 / Play Billing)',()=>{
  globalThis.mentraNative=true;
@@ -18,12 +19,12 @@ test('app nativo não exibe preço nem inicia checkout externo (App Store 3.1.1 
 });
 
 test('web mantém o fluxo de pagamento',()=>{
- assert.match(plansMarkup(subscription,plans,{},true),/Pagar com PIX/);
+ assert.match(plansMarkup(subscription,plans,{},true),/R\$\s99/);
 });
 
 test('runtime nativo e bootstrap não abrem checkout',()=>{
  assert.doesNotMatch(readFileSync('mobile/native-runtime.mjs','utf8'),/OpenCheckout/);
- assert.match(readFileSync('dist/bootstrap.mjs','utf8'),/if\(globalThis\.mentraNative\)throw Error\('A contratação não está disponível no aplicativo\.'\)/);
+ assert.match(readFileSync('dist/bootstrap.mjs','utf8'),/if\(choose\)\{\s*if\(globalThis\.mentraNative\)return;/);
 });
 
 test('manifestos nativos declaram microfone e build de loja iOS',()=>{

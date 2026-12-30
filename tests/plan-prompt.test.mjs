@@ -20,7 +20,7 @@ test('o popup aparece para toda conta sem plano ativo e some quando o plano est�
 
 test('o texto explica o próximo passo; no app nativo não há preço, PIX nem link de compra',()=>{
  const web=planPromptMarkup({subscription:{status:'pending'},name:'Ana <b>Souza</b>',now});
- assert.match(web,/Ana, ative seu plano para começar/);assert.match(web,/PIX/);assert.match(web,/Ativar meu plano/);assert.match(web,/Agora não/);
+ assert.match(web,/Ana, ative seu plano para começar/);assert.match(web,/cadastre um cartão de crédito/);assert.doesNotMatch(web,/PIX/);assert.match(web,/Ativar meu plano/);assert.match(web,/Agora não/);
  assert.doesNotMatch(web,/<b>/);
  assert.match(planPromptMarkup({subscription:{status:'expired'},now}),/Renovar meu plano/);
  const app=planPromptMarkup({subscription:{status:'pending'},native:true,now});

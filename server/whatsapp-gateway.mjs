@@ -12,6 +12,8 @@ import {reconcileReminders} from './push.mjs';
 import {dateInZone,validTimeZone} from '../dist/time.mjs';
 import {readUpload} from '../dist/uploads.mjs';
 import {cloudSummary} from './whatsapp-cloud.mjs';
+import {accountEntitlement,consume,exhausted,limitMessage,NO_WHATSAPP} from './usage.mjs';
+import {trialWhatsappMessage} from './trial.mjs';
 import {readMedia,mediaKind,fromBase64,READ_LIMIT} from './vision.mjs';
 
 export const gatewayConfigured=env=>/^[a-f0-9]{64}$/.test(env.WHATSAPP_GATEWAY_SECRET||'');
@@ -46,6 +48,12 @@ const linkedMessage=name=>`Tudo certo, ${String(name).split(/\s+/)[0]}! Seu What
 // Evita responder em sequência a números desconhecidos: no máximo um aviso por dia.
 async function oncePerDay(db,kind,phone,retrying=false){
  const day=Math.floor(Date.now()/86400000),row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(`wa_${kind}:${await digest(phone)}:${day}`,(day+1)*86400000).first();
+ return row.count<=(retrying?2:1);
+}
+
+// Um único aviso por período do plano (limite atingido ou plano sem WhatsApp); depois, silêncio.
+async function oncePerPeriod(db,kind,userId,ent,retrying=false){
+ const row=await db.prepare('INSERT INTO rate_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(`wa_${kind}:${userId}:${ent.period}`,Date.now()+40*86400000).first();
  return row.count<=(retrying?2:1);
 }
 
@@ -84,6 +92,15 @@ async function converse(env,user,messageId,text,plans,{attachment,attachmentKey,
  }
  if(!reply.actions?.length&&!await appendConversation(env.DB,user,requestId,shown,reply.text))console.error('whatsapp_history_deferred');
  return reply.text;
+}
+
+// No teste grátis, a mensagem do dia acompanha a primeira resposta. Só sai se ficou gravada na conversa: assim não repete no app.
+async function withTrialMessage(env,user){
+ try{
+  const current=await readState(env.DB,user.id),message=await trialWhatsappMessage(env,user,current.data);
+  if(!message||!Array.isArray(current.data?.messages))return null;
+  current.data.messages.push(message);return await writeState(env.DB,user.id,current.data,current.revision)?message.text:null;
+ }catch{console.error('trial_message_deferred');return null;}
 }
 
 // Resultado já gravado para esta mensagem: uma nova tentativa não baixa o arquivo nem chama a IA outra vez.
@@ -125,6 +142,7 @@ export async function handleMessage(env,m,plans,options={}){
   }
   if(!pending)return 'Este código é inválido ou já expirou. Gere um novo no aplicativo, em Conexões e lembretes, e envie novamente.';
   if(!await activeAccount(db,pending.user_id))return 'Sua assinatura precisa estar ativa para conectar o WhatsApp à Mentra.';
+  if((await accountEntitlement(db,pending.user_id,plans))?.limits.whatsapp===0)return NO_WHATSAPP;
   if(!await aiConsented(db,pending.user_id))return 'Para conversar com a Mentra pelo WhatsApp, autorize primeiro a Mentra IA no app, em Meu espaço → Privacidade.';
   const takenRows=(await db.prepare(`SELECT DISTINCT user_id FROM whatsapp_links WHERE ${mine}`).bind(...mineArgs).all()).results;
   if(takenRows.some(r=>r.user_id!==pending.user_id))return 'Este número já está conectado a outra conta. Envie PARAR para desconectá-lo antes de usar um novo código.';
@@ -136,11 +154,17 @@ export async function handleMessage(env,m,plans,options={}){
  if(!user)return await oncePerDay(db,'unknown',m.from,options.retrying)?`Olá! Eu sou a Mentra. 💚\n\nPara conversar comigo por aqui, conecte este número à sua conta: abra ${site}, entre na sua conta e toque em Conectar meu WhatsApp na tela inicial.`:null;
  if(!await aiConsented(db,user.id))return await oncePerDay(db,'ai_consent',m.from,options.retrying)?`Para conversar com a Mentra por aqui, autorize a Mentra IA no app, em Meu espaço → Privacidade (${site}).`:null;
  if(!await activeAccount(db,user.id))return await oncePerDay(db,'inactive',m.from,options.retrying)?`Sua assinatura da Mentra não está ativa no momento. Assim que ela for ativada, voltamos a conversar por aqui. Veja seu plano em ${site}.`:null;
- if(options.admitOnly)return {user};
+ const allowed=await accountEntitlement(db,user.id,plans);
+ const once=(kind,message,ent=allowed)=>oncePerPeriod(db,kind,user.id,ent,options.retrying).then(first=>first?message:null);
+ if(allowed?.limits.whatsapp===0)return once('no_plan',NO_WHATSAPP);
+ const spent=async()=>allowed&&await exhausted(db,user.id,allowed,'whatsapp');
+ if(options.admitOnly)return await spent()?once('limit',limitMessage(allowed,'whatsapp')):{user};
  if(userId&&userId!==m.from)await db.prepare('INSERT OR IGNORE INTO whatsapp_identities(user_id,wa_user_id) VALUES(?,?)').bind(user.id,userId).run();
  if(options.onAdmitted&&!await options.onAdmitted(user))return null;
  const transient=error=>retryable&&(!error.status||[409,502,503].includes(error.status)||error.status===429&&/ocupada/.test(error.message));
  if(retryable){const answered=await savedAnswer(db,user,m,text);if(answered)return answered;}
+ // Antes de baixar ou transcrever: sem cota, não há o que processar.
+ if(await spent())return once('limit',limitMessage(allowed,'whatsapp'));
  let question=text,extra={};
  if(m.kind==='audio'){
   let bytes;
@@ -155,8 +179,8 @@ export async function handleMessage(env,m,plans,options={}){
  }else if(m.kind!=='text')return m.load?'Por aqui eu entendo texto, áudios, fotos e PDFs. Pode me enviar de uma dessas formas?':'Por enquanto eu entendo mensagens de texto e áudios. Pode me escrever ou gravar um áudio?';
  if(!question)return null;
  if(question.length>4000)return 'Sua mensagem ficou longa demais para eu processar de uma vez. Pode dividir em partes menores?';
- try{return whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra}));}
- catch(error){if(transient(error))throw error;if(error.status===409)return null;if(error.status)return error.message;throw error;}
+ try{const answer=whatsappText(await converse(env,user,m.id,question,plans,{...options,...extra})),today=await withTrialMessage(env,user);return today?answer+'\n\n'+today:answer;}
+ catch(error){if(error.quota)return once('limit',error.message,error.quota);if(transient(error))throw error;if(error.status===409)return null;if(error.status)return error.message;throw error;}
 }
 
 // ---- Agente externo (Hermes) ----
@@ -172,10 +196,10 @@ async function agentContext(env,b,plans){
  const db=env.DB,user=await linkedUser(db,b);if(!user)return {block:NOT_LINKED};
  const question=typeof b.question==='string'?b.question.slice(0,4000):'';
  if(b.charge===true){
-  const sub=await db.prepare('SELECT plan FROM subscriptions WHERE user_id=?').bind(user.id).first(),limit=plans.find(p=>p.id===sub?.plan)?.monthlyRequests;
-  if(!limit)return {block:'Seu plano não está disponível no momento.'};
-  const usage=await db.prepare('INSERT INTO ai_usage VALUES(?,?,1) ON CONFLICT(user_id,month) DO UPDATE SET requests=requests+1 WHERE requests<? RETURNING requests').bind(user.id,new Date().toISOString().slice(0,7),limit).first();
-  if(!usage)return {block:'Você atingiu o limite mensal de mensagens do seu plano. Veja as opções no aplicativo da Mentra.'};
+  const allowed=await accountEntitlement(db,user.id,plans);
+  if(!allowed)return {block:'Seu plano não está disponível no momento.'};
+  if(allowed.limits.whatsapp===0)return {block:NO_WHATSAPP};
+  if(!await consume(db,user.id,allowed,'whatsapp'))return {block:limitMessage(allowed,'whatsapp')};
  }
  const personal=await readState(db,user.id),profile=personal.data?.profile,zone=validTimeZone(profile?.timeZone)?profile.timeZone:'America/Sao_Paulo';
  const data={...(personal.data||{}),profile:{...profile,timeZone:zone}},memory=profile?.memoryEnabled===true&&typeof profile.aiMemory==='string'?profile.aiMemory.slice(0,2000):'';

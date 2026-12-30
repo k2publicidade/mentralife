@@ -22,7 +22,7 @@ function palavraCartao(m,{esc,icon}){
 }
 const RAMOS='<svg class="gp-art" viewBox="0 0 150 100" fill="none" aria-hidden="true"><path d="M8 88C52 88 44 14 84 14H132M8 88C48 88 52 64 84 64H132" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="88" r="6" fill="currentColor"/><circle cx="134" cy="14" r="8" fill="currentColor"/><circle cx="134" cy="64" r="6" fill="currentColor"/></svg>';
 const BARRAS='<svg class="gp-art" viewBox="0 0 150 110" aria-hidden="true"><g fill="currentColor"><rect x="14" y="74" width="32" height="32" rx="8" opacity=".45"/><rect x="62" y="44" width="32" height="62" rx="8" opacity=".7"/><rect x="110" y="4" width="32" height="102" rx="8"/></g><path d="M22 62L104 4" stroke="currentColor" stroke-width="2"/></svg>';
-export function renderHoje({state,esc,icon,money,month,today,moment,momentOf,journey,future}){
+export function renderHoje({state,esc,icon,money,month,today,moment,momentOf,journey,future,aviso=''}){
  trocar=p=>palavraCartao(momentOf(p),{esc,icon});
  const first=esc(String(state.profile.name||'').trim().split(/\s+/)[0]);
  const semana=new Date(Date.parse(today+'T12:00:00Z')-7*864e5).toISOString().slice(0,10);
@@ -44,6 +44,7 @@ export function renderHoje({state,esc,icon,money,month,today,moment,momentOf,jou
   <div class="gp-ch"><button type="button" data-gp-dizer="Quero organizar o meu dia: ">Organizar meu dia</button><a href="#/arquivos/documentos">Encontrar um documento</a></div></div>
   <div class="gp-face" aria-hidden="true"><i></i><i></i><i></i><div><img src="assets/mentra-face-hero.webp" width="768" height="768" alt="" fetchpriority="high" draggable="false"></div><span>Sua mente merece espaço.</span></div>
   <button type="button" class="gp-pausa" data-gp-pausa aria-pressed="false" aria-label="Pausar movimento da Mentra">Ⅱ</button></section>
+ ${aviso}
  ${palavraCartao(moment,{esc,icon})}
  <div id="push-home-slot"></div>
  <section aria-labelledby="gp-1">${topo('Resolva em segundos','O que você precisa agora?','gp-1','<p>Atalhos para facilitar sua rotina.</p>')}<nav class="gp-at" aria-labelledby="gp-1">${atalhos.map(([i,t,d,r])=>`<a href="#/${r}"><i>${icon(i)}</i><span><b>${t}</b><small>${d}</small></span></a>`).join('')}</nav></section>

@@ -13,7 +13,7 @@ page.on('pageerror',e=>errors.push(e.message));
 const post=(path,data)=>context.request.post(origin+'/api/'+path,{headers:{Origin:origin},data});
 async function login(email,pw=password){await page.getByLabel('E-mail',{exact:true}).fill(email);await page.getByLabel('Senha',{exact:true}).fill(pw);await page.getByRole('button',{name:'Entrar no painel',exact:true}).click();}
 try{
- for(const [key,email] of Object.entries(emails)){const r=await post('register',{name:key,email,password,plan:'plus'});expect(r.status()).toBe(200);accounts.push({...await r.json(),password});}
+ for(const [key,email] of Object.entries(emails)){const r=await post('register',{name:key,email,password,plan:'mentra_mensal'});expect(r.status()).toBe(200);accounts.push({...await r.json(),password});}
  const sql=`UPDATE users SET role='admin' WHERE email='${emails.owner}'`;
  execFileSync(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'d1','execute','DB','--local','--command',sql],{stdio:'pipe',env:{...process.env,WRANGLER_LOG_PATH:resolve('.wrangler/logs')}});
  await context.clearCookies();await page.goto(origin+'/admin#admin-overview');
@@ -24,15 +24,15 @@ try{
  await page.reload();await expect(page.locator('#admin-overview')).toContainText('contas cadastradas');checks++;
  await mkdir('qa/admin',{recursive:true});await page.screenshot({path:'qa/admin/overview-desktop.png',fullPage:true});
  await page.locator('[data-nav="planos"]').click();await expect(page.locator('[data-save-state]')).toHaveText('Nenhuma alteração pendente.');
- await page.getByLabel('Mensagens de IA por mês').first().fill('321');await expect(page.locator('[data-save-state]')).toHaveText('Alterações não salvas');await expect(page.locator('[data-plan-limit]').first()).toContainText('321');
- await page.getByRole('button',{name:'Salvar os três planos',exact:true}).click();await expect(page.locator('#admin-status')).toContainText('Planos atualizados');await expect(page.locator('[data-save-state]')).toHaveText('Nenhuma alteração pendente.');await page.screenshot({path:'qa/admin/plans-desktop.png',fullPage:true});checks++;
+ await page.getByLabel('Respostas da IA no app por mês').first().fill('321');await expect(page.locator('[data-save-state]')).toHaveText('Alterações não salvas');
+ await page.getByRole('button',{name:'Salvar os planos',exact:true}).click();await expect(page.locator('#admin-status')).toContainText('Planos atualizados');await expect(page.locator('[data-save-state]')).toHaveText('Nenhuma alteração pendente.');await page.screenshot({path:'qa/admin/plans-desktop.png',fullPage:true});checks++;
  await page.locator('[data-nav="contas"]').click();
  await page.getByRole('searchbox',{name:'Buscar por nome ou e-mail'}).fill(emails.user);await page.getByRole('button',{name:'Buscar contas',exact:true}).click();await expect(page.locator('#admin-users')).toContainText('1 conta encontrada');checks++;
  await page.getByRole('button',{name:'Gerenciar',exact:true}).click();const dialog=page.getByRole('dialog');await expect(dialog).toContainText(emails.user);await expect(dialog.locator('[data-preview]')).toContainText('aguardando ativação');await dialog.getByRole('radio',{name:'Ativo Libera a IA'}).check();await expect(dialog.locator('[data-preview]')).toContainText('ativo até');await page.screenshot({path:'qa/admin/account-drawer-desktop.png'});
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await page.getByRole('button',{name:'Gerenciar',exact:true}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Ativar',exact:true}).click();await expect(page.locator('#admin-status')).toContainText('liberado até');await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('#admin-users')).toContainText('Ativo');checks++;
  await page.locator('[data-user-filter="pending"]').click();await expect(page.locator('#admin-users')).not.toContainText(emails.user);await page.locator('[data-user-filter="active"]').click();await expect(page.locator('#admin-users')).toContainText(emails.user);await expect(page).toHaveURL(/#\/contas\?status=active$/);checks++;
- expect((await post('admin/subscription',{userId:accounts[1].user.id,plan:'plus',status:'canceled',days:30})).status()).toBe(200);
+ expect((await post('admin/subscription',{userId:accounts[1].user.id,plan:'mentra_mensal',status:'canceled',days:30})).status()).toBe(200);
  await page.locator('[data-nav="atividade"]').click();await expect(page.locator('#admin-activity')).toContainText(emails.user);await expect(page.locator('#admin-activity')).toContainText('catálogo de planos');checks++;
  await page.locator('[data-nav="feedback"]').click();await expect(page.locator('[data-feedback-filter="novo"]')).toHaveAttribute('aria-pressed','true');await expect(page.locator('#admin-feedback [data-feedback-list]')).not.toContainText('Carregando');checks++;
  await page.setViewportSize({width:390,height:844});

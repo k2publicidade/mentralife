@@ -6,9 +6,8 @@ import {accountState} from './account-state.mjs';
 import {openDraftStore,memoryDraftStore} from './draft-store.mjs';
 import {createSyncController} from './sync-controller.mjs';
 import {installSyncUI} from './sync-ui.mjs';
-import {showPix,resumePix} from './pix-checkout.mjs';
 import {installPlanPrompt} from './plan-prompt.mjs';
-import {cardPayload,maskCardInput} from './card-ui.mjs';
+import {cardPayload,maskCardInput,planPayload,consentPrice} from './card-ui.mjs';
 try{
  const platform=await startPlatform();
  if(platform){
@@ -25,11 +24,9 @@ try{
   try{const raw=sessionStorage.getItem('mentra-account-notice');if(raw){sessionStorage.removeItem('mentra-account-notice');const note=JSON.parse(raw);if(Date.now()-note.at<120000)setTimeout(()=>{const box=document.querySelector('#account-error')||document.querySelector('#billing-error')||document.querySelector('#payment-error');if(box){box.textContent=note.message;box.classList.add('form-success');}},300);}}catch{}
   // Sem plano ativo, toda entrada na conta (login ou abertura do app) mostra o convite para ativar o plano.
   installPlanPrompt(platform);
-  const pix={plans:platform.plans||[],api,onPaid:()=>location.reload()};
-  const resume=()=>{if(platform.paymentsConfigured&&!globalThis.mentraNative&&location.hash.startsWith('#/planos'))setTimeout(()=>resumePix(pix),60);};
-  window.addEventListener('hashchange',resume);resume();
   // Cartão: máscaras ao digitar, teste grátis, troca de cartão e assinatura com renovação automática.
   document.addEventListener('input',event=>{if(event.target.closest?.('#card-form'))maskCardInput(event.target);});
+  document.addEventListener('change',event=>{const form=event.target.name==='plan'&&event.target.closest?.('#card-form,#plan-form');if(form)consentPrice(form,platform.plans||[]);});
   const reloadWith=message=>{try{sessionStorage.setItem('mentra-account-notice',JSON.stringify({message,at:Date.now()}));}catch{}location.reload();};
   document.addEventListener('submit',async event=>{
    const form=event.target;
@@ -40,8 +37,19 @@ try{
     target.textContent='';button.disabled=true;const label=button.textContent;button.textContent='Verificando o cartão…';
     try{
      const result=await send(mode==='trial'?'card/trial':'card',cardPayload(form));
-     reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram. Nada foi cobrado: a verificação de R$ 1,00 já foi estornada.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão atualizado. A renovação automática está ativa.');
+     reloadWith(mode==='trial'?`Pronto! Seus ${Math.round((result.trialEndsAt-Date.now())/86400000)} dias grátis começaram.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':result.pending?'Cartão salvo. A cobrança está em análise pela operadora; avisaremos aqui quando for confirmada.':'Cartão salvo. A renovação automática está ativa.');
     }catch(error){target.textContent=error.message;button.disabled=false;button.textContent=label;}
+    return;
+   }
+   if(form.id==='plan-form'){
+    event.preventDefault();event.stopImmediatePropagation();
+    const target=form.querySelector('#plan-form-error'),button=form.querySelector('button[type="submit"]');
+    if(!form.reportValidity())return;
+    target.textContent='';button.disabled=true;
+    try{
+     const result=await send('card/plan',planPayload(form));
+     reloadWith(result.startsAt?`Tudo certo. A troca vale a partir de ${new Date(result.startsAt).toLocaleDateString('pt-BR')}, na próxima cobrança.`:result.charged?'Pagamento aprovado no cartão. Seu acesso foi liberado.':'A cobrança está em análise pela operadora. Assim que for confirmada, seu acesso é liberado.');
+    }catch(error){target.textContent=error.message;button.disabled=false;}
     return;
    }
    if(form.id==='platform-withdraw'){event.preventDefault();const target=document.querySelector('#account-error');try{const result=await send('six7pay/withdraw',{confirm:true});try{sessionStorage.setItem('mentra-account-notice',JSON.stringify({message:`Pedido de arrependimento registrado. Protocolo ${result.protocol}. ${result.status==='refunded'?'O estorno foi feito.':'O estorno será concluído pela nossa equipe.'}`,at:Date.now()}));}catch{}location.reload();}catch(error){if(target)target.textContent=error.message;}return;}
@@ -68,16 +76,18 @@ try{
    const consent=event.target.closest('[data-consent]');
    if(consent){const target=document.querySelector('#account-error');consent.disabled=true;try{const result=await send('account/consents',{[consent.dataset.consent]:consent.dataset.value==='true'},'POST');Object.assign(platform.user,result.user);window.dispatchEvent(new HashChangeEvent('hashchange'));}catch(error){if(target)target.textContent=error.message;else alert(error.message);}finally{if(consent.isConnected)consent.disabled=false;}return;}
    if(event.target.closest('[data-account="erase-health"]')){const target=document.querySelector('#account-error');if(!confirm('Apagar todos os registros de saúde e bem-estar? Esta ação não pode ser desfeita.'))return;try{if(!globalThis.mentraEraseHealth?.())throw Error('Não foi possível apagar agora. Tente novamente.');if(target)target.textContent='Registros de saúde apagados.';}catch(error){if(target)target.textContent=error.message;}return;}
+   const choose=event.target.closest('[data-choose-plan]');
+   if(choose){
+    if(globalThis.mentraNative)return;
+    // Marca o período no primeiro formulário que tem essa escolha e leva a pessoa até ele.
+    const option=[...document.querySelectorAll('#plan-form input[name="plan"],#card-form input[name="plan"]')].find(x=>x.value===choose.dataset.choosePlan),form=option?.form;
+    if(!form)return;option.checked=true;consentPrice(form,platform.plans||[]);for(let box=form.closest('details');box;box=box.parentElement?.closest('details'))box.open=true;
+    form.scrollIntoView({behavior:'smooth',block:'start'});option.focus({preventScroll:true});return;
+   }
    const button=event.target.closest('[data-platform-plan]');if(!button)return;button.disabled=true;
    const feedback=document.querySelector('#payment-error');if(feedback)feedback.textContent='';
    try{await syncUI.runAfterSync(async()=>{
-    const payload={plan:button.dataset.platformPlan};
-    const terms=document.querySelector('#plans-accept-terms');if(terms&&!terms.checked)throw Error('Para pagar, marque que leu e aceita os Termos de Uso.');if(terms)payload.acceptTerms=true;
-    if(!platform.paymentsConfigured){await send('subscription',payload);location.reload();return;}
-    if(globalThis.mentraNative)throw Error('A contratação não está disponível no aplicativo.');
-    const {order}=await send('six7pay/checkout',payload);if(payload.acceptTerms){platform.user.termsAccepted=true;terms?.closest('label')?.remove();}
-    showPix(order,pix);
-    document.querySelector('#payment-pix')?.scrollIntoView({behavior:'smooth',block:'center'});
+    await send('subscription',{plan:button.dataset.platformPlan});location.reload();
    });}catch(error){if(feedback)feedback.textContent=error.message;}finally{if(button.isConnected)button.disabled=false;}
   });
  }

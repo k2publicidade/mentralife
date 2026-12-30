@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DEFAULT_OFFERS} from '../server/catalog.mjs';
 import {createHmac} from 'node:crypto';
 import worker from '../server/worker.mjs';
 import {integrationDB} from './fixtures/integration-db.mjs';
@@ -77,9 +78,29 @@ test('gateway: assinatura inativa, limite do plano, tipo não suportado e áudio
  assert.match((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,/não consigo ouvir áudios/);
  c.env.AI={run:async()=>({text:'Quanto gastei este mês?'})};
  assert.equal((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,'ok');assert.equal(ai.calls.at(-1).messages.at(-1).content,'Quanto gastei este mês?');
- c.DB.sql.prepare('UPDATE ai_usage SET requests=1000000 WHERE user_id=?').run(a.id);assert.match((await c.message('5511911111111','mais uma')).body.reply,/Limite mensal/);
+ c.DB.sql.prepare('UPDATE plan_usage SET whatsapp=50000 WHERE user_id=?').run(a.id);assert.equal((await c.message('5511911111111','sem limite')).body.reply,'ok');
+ // Limite definido no painel.
+ c.DB.sql.prepare("INSERT INTO product_settings(key,value,updated_at) VALUES('offers',?,?)").run(JSON.stringify(DEFAULT_OFFERS.map(o=>({...o,whatsappMonthly:300}))),Date.now());const spoken=ai.calls.length;
+ // Limite do WhatsApp: um único aviso, depois silêncio, sem transcrever nem consultar a IA. O app continua.
+ assert.match((await c.message('5511911111111','mais uma')).body.reply,/limite de respostas pelo WhatsApp deste mês.*chat do aplicativo/);
+ assert.equal((await c.message('5511911111111','e agora?')).body.reply,null);c.env.AI={run:async()=>{throw Error('não deveria transcrever');}};
+ assert.equal((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,null);assert.deepEqual((await c.gateway({event:'gate',id:'g1',from:'5511911111111',text:'Oi'})).body,{allow:false,reply:null});
+ assert.equal(ai.calls.length,spoken);
+ assert.equal((await c.call('chat',{cookie:a.cookie,method:'POST',data:{messages:[{role:'user',content:'Oi'}]}})).body.usage.app,1);
  c.DB.sql.prepare("UPDATE subscriptions SET status='pending' WHERE user_id=?").run(a.id);
  assert.match((await c.message('5511911111111','Oi')).body.reply,/não está ativa/);assert.equal((await c.message('5511911111111','Oi')).body.reply,null);
+ }finally{ai.restore();c.DB.sql.close();}});
+
+test('gateway: período com o WhatsApp zerado no painel não atende por lá; quem já assinava antes continua com ele',async()=>{const c=await environment(),[a,b]=c.users,ai=deepseek({content:'ok'});try{
+ await c.link(a,'5511911111111');c.DB.sql.prepare("INSERT INTO product_settings(key,value,updated_at) VALUES('offers',?,?)").run(JSON.stringify(DEFAULT_OFFERS.map(o=>o.id==='mentra_mensal'?{...o,whatsappMonthly:0}:o)),Date.now());
+ c.DB.sql.prepare("UPDATE subscriptions SET plan='essencial',offer='mentra_mensal' WHERE user_id=?").run(a.id);
+ assert.match((await c.message('5511911111111','Oi')).body.reply,/não inclui.*WhatsApp/);assert.equal((await c.message('5511911111111','Oi')).body.reply,null);assert.equal(ai.calls.length,0);
+ const refused=await c.call('whatsapp/link',{method:'POST',cookie:a.cookie,data:{consent:true}});assert.equal(refused.status,403);assert.match(refused.body.error,/não inclui/);
+ assert.equal((await c.call('integrations/inbox',{cookie:a.cookie})).body.included,false);
+ c.DB.sql.prepare("UPDATE subscriptions SET plan='essencial',offer=NULL WHERE user_id=?").run(b.id);
+ await c.link(b,'5511922222222');assert.equal((await c.message('5511922222222','Oi')).body.reply,'ok');
+ // Cota única do plano anterior: conta em ai_usage, sem separar os canais.
+ assert.equal(c.DB.sql.prepare('SELECT requests FROM ai_usage WHERE user_id=?').get(b.id).requests,1);assert.equal(c.DB.sql.prepare('SELECT COUNT(*) n FROM plan_usage WHERE user_id=?').get(b.id).n,0);
  }finally{ai.restore();c.DB.sql.close();}});
 
 test('gateway: painel admin vê QR Code, estado e envia o comando de desconexão uma única vez',async()=>{const c=await environment(),[a,b]=c.users;try{

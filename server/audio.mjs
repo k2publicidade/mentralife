@@ -23,7 +23,7 @@ export async function transcribeAudio(env,userId,bytes,mime,{timeoutMs=60000}={}
   try{await env.DB.prepare('INSERT INTO audio_daily_claims(user_id,audio_hash,day) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM audio_daily_claims WHERE user_id=? AND audio_hash=? AND day=?)').bind(userId,hash,day,userId,hash,day).run();}
   catch(error){if(String(error.message).includes('audio_daily_limit')){
    await env.DB.prepare("UPDATE audio_requests SET status='failed',attempts=attempts-1,lease_until=0,claim_token=NULL WHERE user_id=? AND audio_hash=? AND claim_token=?").bind(userId,hash,token).run();claim=null;
-   problem('Limite de 20 áudios distintos por dia UTC atingido. Tente novamente no próximo dia UTC.',429);
+   problem('Recebemos áudios demais desta conta hoje. Tente novamente amanhã ou escreva sua mensagem.',429);
   }throw error;}
   inference=Promise.resolve().then(()=>env.AI.run('@cf/openai/whisper',{audio:Array.from(bytes)}));
   // A timed-out binding may still be running; keep its capacity slot until it settles.
