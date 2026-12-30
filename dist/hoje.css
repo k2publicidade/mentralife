@@ -68,3 +68,11 @@
 @media(max-width:760px){.gp-b>a{justify-content:center}.gp .gp-pausa{top:14px;bottom:auto}.gp .gp-du h3{max-width:8.6em}}
 .gp .gp-f h3{max-width:8.8em!important}
 .gp-face>i{pointer-events:none}.gp-tx{position:relative;z-index:1}
+/* Convite para receber a mensagem do dia no celular */
+#push-home-slot:empty{display:none}
+.gp .push-home{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:22px 26px;border-radius:23px;background:#dbe7d8;color:#173e32}
+.push-home-icon{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:14px;background:#173e32;color:#fffefa}.push-home-icon svg{width:22px;height:22px}
+.push-home>div:not(.push-home-actions){flex:1 1 320px;min-width:0}.gp .push-home h2{font-size:23px;line-height:1.2}.gp .push-home p{margin-top:6px;font-size:16px;line-height:1.5}
+.push-home ol{margin:12px 0 0;padding-left:22px;font-size:16px;line-height:1.6}.push-home>a{color:#173e32;font-weight:600;text-underline-offset:3px}
+.push-home-actions{display:flex;gap:10px}.push-home-actions button{min-height:48px;margin:0}
+@media(max-width:760px){.gp .push-home{padding:20px 18px}.push-home>div:not(.push-home-actions){flex-basis:200px}.push-home-actions{flex:1 1 100%}.push-home-actions button{flex:1;justify-content:center}}

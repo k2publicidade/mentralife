@@ -45,6 +45,7 @@ export function renderHoje({state,esc,icon,money,month,today,moment,momentOf,jou
   <div class="gp-face" aria-hidden="true"><i></i><i></i><i></i><div><img src="assets/mentra-face-hero.webp" width="768" height="768" alt="" fetchpriority="high" draggable="false"></div><span>Sua mente merece espaço.</span></div>
   <button type="button" class="gp-pausa" data-gp-pausa aria-pressed="false" aria-label="Pausar movimento da Mentra">Ⅱ</button></section>
  ${palavraCartao(moment,{esc,icon})}
+ <div id="push-home-slot"></div>
  <section aria-labelledby="gp-1">${topo('Resolva em segundos','O que você precisa agora?','gp-1','<p>Atalhos para facilitar sua rotina.</p>')}<nav class="gp-at" aria-labelledby="gp-1">${atalhos.map(([i,t,d,r])=>`<a href="#/${r}"><i>${icon(i)}</i><span><b>${t}</b><small>${d}</small></span></a>`).join('')}</nav></section>
  <section aria-labelledby="gp-2">${topo('Seu próximo capítulo','Mais do que organizar: avançar.','gp-2')}<div class="gp-du${future?'':' so'}">
   ${future?`<a class="gp-f" href="#/futuro">${RAMOS}<p class="gp-tag"><i>${icon('path')}</i>Decisões</p><p class="gp-k">Mentra Futuro</p><h3>Veja os caminhos antes de escolher.</h3><p>Simule uma decisão, compare o impacto no dinheiro e na agenda e escolha com mais clareza.</p><span>Explorar Mentra Futuro</span></a>`:''}
