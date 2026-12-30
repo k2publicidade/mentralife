@@ -17,12 +17,9 @@ export const COMPANY = {
 };
 
 export const LEGAL = {
- // RASCUNHO: o texto dos planos espera a aprovação da Larissa e a revisão de um advogado. Enquanto termsDraft
- // existir, o build de publicação para. Ao aprovar: acerte termsVersion e termsEffectiveDate, retire termsDraft
- // e rode node scripts/legal-pages.mjs. A versão nova pede um novo aceite de quem já tem conta.
- termsDraft: true,
+ // Texto dos planos aprovado pela Larissa em 30/12/2026.
  termsVersion: '2026-12-30.4',
- termsEffectiveDate: '[data a definir]',
+ termsEffectiveDate: '30 de dezembro de 2026',
  privacyVersion: '2026-11-26.3',
  effectiveDate: '26/11/2026',
  minimumAge: 18,
