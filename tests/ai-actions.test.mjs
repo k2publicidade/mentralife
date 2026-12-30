@@ -14,7 +14,7 @@ const task=(title='Revisar orçamento')=>tool('create_task',{title,category:'Din
 const expense=(overrides={})=>tool('record_transaction',{title:'Almoço',type:'expense',cents:3590,date:'2026-11-06',category:'Alimentação',accountName:null,paymentMethod:'other',...overrides});
 const request=(overrides={})=>({requestId:crypto.randomUUID(),revision:0,messages:[{role:'user',content:'Gastei 35,90 no almoço'}],...overrides});
 function setup(t){const DB=integrationDB();t.after(()=>DB.sql.close());for(const id of ['a','b']){DB.sql.prepare('INSERT INTO users(id,email,name,password_hash,salt,created_at) VALUES(?,?,?,?,?,?)').run(id,id+'@test.test',id,'fixture','fixture',Date.now());DB.sql.prepare("INSERT INTO subscriptions(user_id,plan,status) VALUES(?,'plus','active')").run(id);}return {DB,DEEPSEEK_API_KEY:'synthetic-only'};}
-const provider=calls=>async(_url,options)=>{const p=JSON.parse(options.body);assert.equal(p.tools.length,6);return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'Registrei algo inventado',tool_calls:calls}}]});};
+const provider=calls=>async(_url,options)=>{const p=JSON.parse(options.body);assert.equal(p.tools.length,7);return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'Registrei algo inventado',tool_calls:calls}}]});};
 
 test('DeepSeek registra almoço no banco, sem adivinhar banco/método, e replay não duplica nem consome cota',async t=>{
  const env=setup(t),body=request();let calls=0;const fetcher=async(...args)=>{calls++;return provider([expense(),task()])(...args);};

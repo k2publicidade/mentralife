@@ -10,6 +10,8 @@
 import {digest,response,problem} from './integration-utils.mjs';
 import {loadPlans} from './catalog.mjs';
 import {handleMessage,validUserId} from './whatsapp-gateway.mjs';
+import {readState} from './state.mjs';
+import {createReceiptPdf} from '../dist/pdf.mjs';
 import {downloadMedia,whatsappConfigured} from './whatsapp.mjs';
 
 export const cloudChatEnabled=env=>env.WHATSAPP_CLOUD_CHAT==='on'&&whatsappConfigured(env);
@@ -96,6 +98,11 @@ async function recordStatuses(db,statuses,now){
 
 /* ---------- Processamento ---------- */
 
+// A resposta guardada na fila pode levar o recibo a enviar junto: texto comum ou, com esta marca, texto + documento.
+const MARK='\u0001';
+const packReply=(text,receipt)=>receipt?MARK+JSON.stringify({text,receipt}):text;
+const unpackReply=value=>value.startsWith(MARK)?JSON.parse(value.slice(1)):{text:value};
+
 // Uma mensagem por pessoa de cada vez, na ordem em que foram enviadas.
 async function claim(db,sender,lease){
  const now=Date.now();
@@ -126,12 +133,12 @@ async function processJob(env,row,plans,{stopAt,typing}){
  // Encerrar apaga o conteúdo: ficam só o estado e os dados de entrega.
  const close=(status,error=null)=>update("status=?,error=?,failed_at=CASE WHEN ?='failed' THEN COALESCE(failed_at,?) ELSE failed_at END,sender=NULL,payload='{}',reply=NULL,lease_until=0",status,error,status,Date.now());
  const later=(error,wait=Math.min(15*MINUTE,30000*2**row.attempts))=>update("status='pending',lease_until=0,error=?,next_attempt=?",error,Date.now()+wait);
- const job=JSON.parse(row.payload);let reply=row.reply,owner=row.user_id;
+ const job=JSON.parse(row.payload);let reply=row.reply,owner=row.user_id,receipt=null;
  if(Date.now()-row.sent_at>WINDOW){console.error('whatsapp_cloud_window_closed');return close('failed',row.error||'fora_da_janela');}
  if(reply===null){
   try{
    reply=await handleMessage(env,{...job,...(job.kind==='text'?{}:{load:async limit=>(await downloadMedia(env,job,limit)).bytes})},plans,{
-    freshWindow:WINDOW+MINUTE,retryable:true,retrying:row.attempts>1,
+    onReceipt:id=>{receipt=id;},freshWindow:WINDOW+MINUTE,retryable:true,retrying:row.attempts>1,
     ...(stopAt?{timeoutMs:()=>Math.max(2000,stopAt-Date.now())}:{}),
     // A mensagem pertence à conta vinculada quando ela foi enviada: troca de vínculo no meio do caminho encerra sem gravar nada.
     onAdmitted:async user=>{
@@ -143,18 +150,18 @@ async function processJob(env,row,plans,{stopAt,typing}){
   }catch(error){
    const code=error.status?'http_'+error.status:'interno_'+error.name;console.error('whatsapp_cloud_job_failed',code);
    if(row.attempts<MAX_AI_ATTEMPTS)return later(code);
-   reply=APOLOGY;await update('failed_at=?,error=?',Date.now(),code);
+   receipt=null;reply=APOLOGY;await update('failed_at=?,error=?',Date.now(),code);
   }
   if(reply===null)return close('done');
   // A resposta fica gravada antes do envio: se o envio falhar, a IA não é chamada de novo.
-  if(!await update('reply=?',reply))return;
+  reply=packReply(reply,receipt);if(!await update('reply=?',reply))return;
  }else{
   // Envio interrompido, mas a Meta já confirmou: nada a repetir.
   if(row.delivery&&row.delivery!=='failed')return close(row.failed_at?'failed':'done',row.error);
   // A resposta tem dados da conta: se a pessoa desconectou nesse meio tempo, ela não sai mais.
   if(owner&&!await db.prepare('SELECT 1 AS ok FROM whatsapp_links l WHERE l.user_id=?1 AND l.linked_at<=?2 AND (l.phone IN(?3,?4) OR EXISTS(SELECT 1 FROM whatsapp_identities i WHERE i.user_id=l.user_id AND i.wa_user_id IN(?3,?4)))').bind(owner,row.sent_at+30000,job.from,job.alt||job.from).first())return close('ignored','vinculo_mudou');
  }
- const sent=await sendText(env,job.from,reply,row.id),now=Date.now();
+ const answer=unpackReply(reply),sent=answer.receipt&&await sendReceipt(env,owner,job.from,answer,row.id)||await sendText(env,job.from,answer.text,row.id),now=Date.now();
  if(sent.ok){
   if(await update("status='sent',lease_until=0,delivery=COALESCE(delivery,'accepted'),answered_at=CASE WHEN failed_at IS NULL THEN ? ELSE answered_at END,error=CASE WHEN failed_at IS NOT NULL OR delivery='failed' THEN error END",now))await db.batch(settleSent(db,[row.id],now));
   return;
@@ -166,16 +173,30 @@ async function processJob(env,row,plans,{stopAt,typing}){
 
 /* ---------- Saída ---------- */
 
-export async function sendText(env,to,text,reference){
+async function send(env,to,content,reference){
  let result,data=null;
  try{
   result=await fetch(graph(env,env.WHATSAPP_PHONE_NUMBER_ID+'/messages'),{method:'POST',redirect:'manual',headers:auth(env),signal:AbortSignal.timeout(15000),
-   body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',...(phone(to)?{to}:{recipient:to}),type:'text',text:{preview_url:false,body:text},biz_opaque_callback_data:reference})});
+   body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',...(phone(to)?{to}:{recipient:to}),...content,biz_opaque_callback_data:reference})});
   data=await result.json().catch(()=>null);
  }catch{return {ok:false,retry:true,error:'sem_conexao'};}
  if(result.ok)return {ok:true};
  const code=data?.error?.code,known=Number.isSafeInteger(code);
  return {ok:false,retry:known?PASSING.has(code)||OPERATOR.has(code):result.status===429||result.status>=500,error:known?'meta_'+code:'http_'+result.status};
+}
+export const sendText=(env,to,text,reference)=>send(env,to,{type:'text',text:{preview_url:false,body:text}},reference);
+/** Manda o recibo em PDF com a resposta na legenda. null = não deu: a resposta segue só em texto, que diz onde o recibo está. */
+async function sendReceipt(env,userId,to,{text,receipt},reference){
+ if(text.length>1024)return null;
+ try{
+  const document=(await readState(env.DB,userId)).data?.documents?.find(d=>d?.id===receipt&&!d.trashed);if(!document?.payload)return null;
+  const form=new FormData();form.append('messaging_product','whatsapp');form.append('type','application/pdf');form.append('file',new Blob([createReceiptPdf(document.payload)],{type:'application/pdf'}),'recibo.pdf');
+  const upload=await fetch(graph(env,env.WHATSAPP_PHONE_NUMBER_ID+'/media'),{method:'POST',redirect:'manual',headers:{Authorization:auth(env).Authorization},signal:AbortSignal.timeout(15000),body:form}),id=String((await upload.json().catch(()=>null))?.id||'');
+  if(!upload.ok||!/^\d{1,100}$/.test(id))throw Error('envio_'+upload.status);
+  const sent=await send(env,to,{type:'document',document:{id,filename:'recibo.pdf',caption:text}},reference);
+  // Falha passageira volta para a fila com o recibo; recusa definitiva cai no texto.
+  return sent.ok||sent.retry?sent:null;
+ }catch(error){console.error('whatsapp_receipt_failed',error.message);return null;}
 }
 // Marca como lida e mostra "digitando…" enquanto a resposta é preparada. É só cortesia: falha não interfere.
 async function showTyping(env,messageId){

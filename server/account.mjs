@@ -1,7 +1,7 @@
 // Consentimentos (LGPD), "apagar meus dados" e exclusão da conta com retenção legal dos pagamentos.
 import {LEGAL} from '../dist/legal.mjs';
 
-const COLUMN={terms:'terms_version',ai:'ai_consent_at',health:'health_consent_at'};
+const COLUMN={terms:'terms_version',ai:'ai_consent_at',health:'health_consent_at',ai_health:'ai_health_consent_at'};
 
 /** Registra o aceite dos Termos ou a concessão/revogação de um consentimento, com prova em consent_log. */
 export async function recordConsent(db,userId,kind,granted){

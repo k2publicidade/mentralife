@@ -221,3 +221,12 @@ test('API oficial: aviso de "voltou" espera uma resposta que deu certo; cron dup
  for(let i=0;i<7;i++){c.due();await c.cron();}assert.equal(p.sent.at(-1).text.body,APOLOGY);await monitorCloudChannel(c.env);assert.equal(p.alerts.length,1);
  await new Promise(r=>setTimeout(r,3));p.answer={content:'ok'};await c.message(ANA,'E agora?');await monitorCloudChannel(c.env);assert.equal(p.alerts.length,2);assert.match(p.alerts[1],/voltou ao normal/);
 }));
+
+test('API oficial: o recibo chega em PDF na conversa; sem o envio do arquivo, a resposta segue em texto',()=>run({answer:tool('create_receipt',{title:'Pintura',type:'income',cents:25000,date:'2026-12-20',payer:'João',payee:'Ana',category:'Serviços',accountName:null,paymentMethod:'pix'})},async(c,p,a)=>{
+ await c.link(a,ANA);const base=globalThis.fetch;let upload=null,ok=true;
+ globalThis.fetch=async(url,options)=>{if(!String(url).endsWith('/media'))return base(url,options);upload=options.body;return ok?Response.json({id:'777'}):Response.json({error:{code:100}},{status:400});};
+ await c.message(ANA,'faz um recibo');
+ assert.equal(p.sent.at(-1).type,'document');assert.equal(p.sent.at(-1).document.id,'777');assert.match(p.sent.at(-1).document.caption,/Recibo pronto: Pintura/);
+ assert.equal(new TextDecoder().decode((await upload.get('file').arrayBuffer()).slice(0,5)),'%PDF-');
+ ok=false;await c.message(ANA,'faz outro recibo');assert.equal(p.sent.at(-1).type,'text');assert.match(p.sent.at(-1).text.body,/Documentos › Recibos/);
+}));
