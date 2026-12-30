@@ -41,3 +41,7 @@
 .consent-row h3{margin:0 0 4px;font-size:16px}
 .consent-row button{flex-shrink:0}
 .legal-update{border-color:var(--gold)}
+.preference-group h3:has(+.check-field){margin-top:22px}
+.memory-list{list-style:none;margin:12px 0;padding:0}
+.memory-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.memory-list span{min-width:0;overflow-wrap:anywhere}
