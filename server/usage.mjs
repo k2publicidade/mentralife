@@ -1,21 +1,19 @@
 // O que cada conta pode usar agora e a contagem de respostas da IA por canal (app e WhatsApp).
 import {loadPlans,planOf} from './catalog.mjs';
-import {LEGAL} from '../dist/legal.mjs';
 
-export const TRIAL={app:LEGAL.trialAppReplies,whatsapp:LEGAL.trialWhatsappReplies};
 export const monthOf=now=>new Date(now).toISOString().slice(0,7);
 const SUB='SELECT plan,offer,renewal_offer,status,current_period_end,trial_ends_at FROM subscriptions WHERE user_id=?';
 
 /**
- * Limites em vigor. No teste grátis tudo está liberado, com a cota do teste.
+ * O que está em vigor. limits null = sem limite de mensagens. O teste grátis segue o plano escolhido.
  * Quem assinou antes dos planos novos tem uma cota única para os dois canais (pooled).
  * O Mentra Futuro está incluído, sem limite de simulações (server/future.mjs).
  */
 export function entitlement(sub,plans,now=Date.now()){
  const plan=planOf(plans,sub);if(!plan)return null;
- if(!plan.appMonthly)return plan.monthlyRequests?{kind:'legacy',tier:null,name:plan.name,period:monthOf(now),pooled:plan.monthlyRequests,limits:{app:plan.monthlyRequests,whatsapp:plan.monthlyRequests}}:null;
+ if(plan.appMonthly===undefined)return plan.monthlyRequests?{kind:'legacy',tier:null,name:plan.name,period:monthOf(now),pooled:plan.monthlyRequests,limits:{app:plan.monthlyRequests,whatsapp:plan.monthlyRequests}}:null;
  const trial=sub.offer&&sub.trial_ends_at>now&&sub.current_period_end<=sub.trial_ends_at;
- if(trial)return {kind:'trial',tier:plan.tier,name:'Teste grátis',period:'trial:'+sub.trial_ends_at,pooled:null,limits:{...TRIAL}};
+ if(trial)return {kind:'trial',tier:plan.tier,name:'Teste grátis',period:'trial:'+sub.trial_ends_at,pooled:null,limits:{app:plan.appMonthly,whatsapp:plan.whatsappMonthly}};
  return {kind:'plan',tier:plan.tier,name:plan.tierName,period:monthOf(now),pooled:null,limits:{app:plan.appMonthly,whatsapp:plan.whatsappMonthly}};
 }
 export async function accountEntitlement(db,userId,plans,now=Date.now()){
@@ -32,6 +30,7 @@ export async function usageInfo(db,userId,ent,now=Date.now()){
  return {month,requests,kind:ent.kind,app:row?.app||0,whatsapp:row?.whatsapp||0,limits:ent.limits};
 }
 export async function exhausted(db,userId,ent,channel,now=Date.now()){
+ if(ent.limits[channel]===null)return false;
  const used=await usageInfo(db,userId,ent,now);
  return (ent.pooled?used.requests:used[channel])>=ent.limits[channel];
 }
@@ -44,8 +43,8 @@ export async function consume(db,userId,ent,channel,now=Date.now()){
   const row=await db.prepare('INSERT INTO ai_usage VALUES(?,?,1) ON CONFLICT(user_id,month) DO UPDATE SET requests=requests+1 WHERE requests<? RETURNING requests').bind(userId,month,ent.pooled).first();
   return row?{month,requests:row.requests}:null;
  }
- const max=ent.limits[column];if(max<1)return null;
- const row=await db.prepare(`INSERT INTO plan_usage(user_id,period,${column}) VALUES(?,?,1) ON CONFLICT(user_id,period) DO UPDATE SET ${column}=${column}+1 WHERE ${column}<? RETURNING ${column}`).bind(userId,ent.period,max).first();
+ const max=ent.limits[column];if(max!==null&&max<1)return null;
+ const row=await db.prepare(`INSERT INTO plan_usage(user_id,period,${column}) VALUES(?,?,1) ON CONFLICT(user_id,period) DO UPDATE SET ${column}=${column}+1${max===null?'':` WHERE ${column}<?`} RETURNING ${column}`).bind(userId,ent.period,...(max===null?[]:[max])).first();
  if(!row)return null;
  // O total do mês, nos dois canais, continua em ai_usage (painel de administração).
  await db.prepare('INSERT INTO ai_usage VALUES(?,?,1) ON CONFLICT(user_id,month) DO UPDATE SET requests=requests+1').bind(userId,month).run();

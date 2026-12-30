@@ -51,7 +51,7 @@ test('admin, assinatura, IA, cotas, falhas do provedor e revogação de sessões
  try{
   const chat=()=>call('chat',{method:'POST',cookie:b.cookie,data:{messages:[{role:'user',content:'Me ajude a organizar o dia'}]}});
   assert.equal((await chat()).body.text,'Resposta de teste');
-  const month=new Date().toISOString().slice(0,7);DB.sql.prepare('UPDATE plan_usage SET app=1700 WHERE user_id=? AND period=?').run(b.body.user.id,month);assert.equal((await chat()).status,429);assert.equal(calls,1);
+  const month=new Date().toISOString().slice(0,7);DB.sql.prepare('UPDATE plan_usage SET app=50000 WHERE user_id=? AND period=?').run(b.body.user.id,month);assert.equal((await chat()).status,200,'sem limite de mensagens');assert.equal(calls,2);
   DB.sql.prepare('UPDATE ai_usage SET requests=0 WHERE user_id=?').run(b.body.user.id);DB.sql.prepare('UPDATE plan_usage SET app=0 WHERE user_id=?').run(b.body.user.id);globalThis.fetch=async()=>new Response('failure',{status:503});assert.equal((await chat()).status,502);assert.equal(DB.sql.prepare('SELECT requests FROM ai_usage WHERE user_id=?').get(b.body.user.id).requests,0);assert.equal(DB.sql.prepare('SELECT app FROM plan_usage WHERE user_id=?').get(b.body.user.id).app,0);
   const catalog=(await call('admin/plans',{cookie:a.cookie})).body;
   assert.equal((await call('admin/plans',{cookie:b.cookie})).status,403);

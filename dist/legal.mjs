@@ -21,7 +21,7 @@ export const LEGAL = {
  // existir, o build de publicação para. Ao aprovar: acerte termsVersion e termsEffectiveDate, retire termsDraft
  // e rode node scripts/legal-pages.mjs. A versão nova pede um novo aceite de quem já tem conta.
  termsDraft: true,
- termsVersion: '2026-12-30.1',
+ termsVersion: '2026-12-30.2',
  termsEffectiveDate: '[data a definir]',
  privacyVersion: '2026-11-26.3',
  effectiveDate: '26/11/2026',
@@ -37,8 +37,6 @@ export const LEGAL = {
  technicalRetentionDays: 30,
  backupRetentionDays: 90,
  trialDays: 7,               // teste grátis com cartão vinculado
- trialAppReplies: 400,       // respostas da IA no app durante o teste
- trialWhatsappReplies: 100,  // respostas pelo WhatsApp durante o teste
  trialNoticeDays: 3,         // aviso antes da primeira cobrança (5º dia do teste)
  annualNoticeDays: 30,       // aviso antes de renovar um plano anual
  cardVerifyCents: 100,       // verificação do cartão, estornada na hora
@@ -90,7 +88,7 @@ export function termsSections({company=COMPANY,plans=[]}={}){
  const support=`${company.email?`<a href="mailto:${esc(company.email)}">${esc(company.email)}</a>`:''}${company.phone?` ou ${esc(company.phone)}`:''}`;
  const sale=plans.filter(pl=>pl.onSale&&pl.priceCents),row=(label,value)=>[label,...sale.map(value)],count=n=>Number(n).toLocaleString('pt-BR');
  const planRows=[row('Preço',pl=>brl(pl.priceCents)),row('No cartão',pl=>pl.installments>1?`${pl.installments}x de ${brl(pl.priceCents/pl.installments)}, sem juros`:'À vista, a cada mês'),row('Duração',pl=>`${pl.days} dias`),
-  row('Respostas da IA no aplicativo, por mês',pl=>count(pl.appMonthly)),row('Respostas pelo WhatsApp, por mês',()=>'Limite mostrado em Planos antes de contratar')];
+  row('Mensagens com a Mentra, no aplicativo e no WhatsApp',pl=>pl.appMonthly?`Até ${count(pl.appMonthly)} por mês no aplicativo`:'Sem limite de quantidade')];
  return [
  {id:'empresa',title:'1. Identificação da empresa e atendimento',body:[
   p(`Estes Termos de Uso regulam o uso da Mentra Life (site, aplicativo Android e aplicativo iOS), oferecida pela empresa identificada abaixo. A mesma identificação aparece na tela de planos, antes da contratação, e em Meu espaço → Sobre e contato.`),
@@ -122,23 +120,20 @@ export function termsSections({company=COMPANY,plans=[]}={}){
   p('<strong>Google Agenda (opcional).</strong> A integração apenas <em>lê</em> a sua agenda principal. Cada importação mostra uma revisão e só grava o que você confirmar. Para revogar o acesso, use Minha vida → Agenda → Desconectar calendário. Você também pode remover a permissão em <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.'),
   p('A IA pode errar. Confira valores, datas e horários. As respostas não substituem orientação médica, nutricional, psicológica, jurídica ou financeira profissional. Para usar a IA, você precisa dar uma autorização própria, porque o conteúdo é processado por um fornecedor no exterior (veja o Aviso de Privacidade).')
  ]},
- {id:'planos',title:'4. Planos, limites e cobrança',body:[
+ {id:'planos',title:'4. Planos, uso e cobrança',body:[
   p('A Mentra Life tem um plano só, com todas as funções. Você escolhe o período.'),
   sale.length?table(['',...sale.map(pl=>esc(pl.name))],planRows):'',
   p('Estes são os preços na data desta versão. O preço que vale para você é o exibido na tela de planos antes de você autorizar a cobrança. No cartão, o total do trimestral e do anual é lançado de uma vez e dividido nas parcelas da fatura. No PIX, o total é pago à vista.'),
-  p('<strong>Como os limites funcionam</strong>'),
+  p('<strong>Uso da Mentra</strong>'),
   ul([
-   '<strong>O que conta:</strong> cada resposta que a Mentra dá a uma mensagem sua. Respostas que falham não contam. Lembretes e avisos que a Mentra envia por conta própria também não.',
-   `<strong>Quando recomeça:</strong> no dia 1 de cada mês, também no trimestral e no anual. No teste grátis, o limite vale para os ${LEGAL.trialDays} dias inteiros. O que sobra não passa para o mês seguinte.`,
-   '<strong>Quando o limite do WhatsApp acaba:</strong> a Mentra envia um único aviso, e você continua no aplicativo até o limite dele.',
-   '<strong>Quando o limite da IA no aplicativo acaba:</strong> você continua usando a organização, a agenda, as finanças e os arquivos sem a IA até o mês seguinte.',
-   '<strong>Nada é cobrado a mais</strong> por atingir um limite.',
-   '<strong>Limites técnicos:</strong> cada conta guarda até 5 MB, com arquivos de até 500 KB. Áudios têm até 2 minutos por gravação ou 2 MB por arquivo, com limite diário de transcrições. Quando o espaço acaba, nada é apagado: você só guarda arquivos novos depois de liberar espaço.'
+   '<strong>Mensagens sem limite:</strong> você conversa com a Mentra quantas vezes quiser, no aplicativo e no WhatsApp, também durante o teste grátis. Nada é cobrado a mais por isso.',
+   '<strong>Uso pessoal:</strong> isso vale para a pessoa dona da conta. Robôs, disparos automáticos, revenda e conta compartilhada não são permitidos (item 7), e há uma proteção contra envios automáticos em massa.',
+   '<strong>Limites técnicos:</strong> cada conta guarda até 5 MB, com arquivos de até 500 KB. Áudios têm até 2 minutos por gravação ou 2 MB por arquivo. A leitura de fotos e PDFs pela IA vai até 60 arquivos por dia. Quando o espaço acaba, nada é apagado: você só guarda arquivos novos depois de liberar espaço.'
   ]),
   p(`<strong>Teste grátis de ${LEGAL.trialDays} dias</strong>`),
   ul([
    '<strong>Para quem:</strong> contas novas que concluem o cadastro, cadastram um cartão de crédito e autorizam a cobrança automática. É um teste por conta, por cartão e por CPF.',
-   `<strong>O que inclui:</strong> todas as funções do plano, com até ${LEGAL.trialWhatsappReplies} respostas pelo WhatsApp e ${LEGAL.trialAppReplies} respostas da IA no aplicativo.`,
+   `<strong>O que inclui:</strong> todas as funções do plano, com mensagens sem limite no aplicativo e no WhatsApp.`,
    `<strong>Aviso antes de cobrar:</strong> antes de você começar, a tela mostra o valor e a data da primeira cobrança. No 5º dia, enviamos um único aviso, no aplicativo ou no WhatsApp, com a data e o valor. Esses dados e o botão de cancelar ficam sempre em Planos.`,
    `<strong>No fim dos ${LEGAL.trialDays} dias:</strong> cobramos no cartão o período que você escolheu ao começar, e a assinatura passa a renovar. Você pode trocar essa escolha durante o teste.`,
    '<strong>Se cancelar antes do fim:</strong> nada é cobrado, e o acesso termina no último dia do teste.'

@@ -189,7 +189,7 @@ async function agentContext(env,b,plans){
  if(b.charge===true){
   const allowed=await accountEntitlement(db,user.id,plans);
   if(!allowed)return {block:'Seu plano não está disponível no momento.'};
-  if(!allowed.limits.whatsapp)return {block:NO_WHATSAPP};
+  if(allowed.limits.whatsapp===0)return {block:NO_WHATSAPP};
   if(!await consume(db,user.id,allowed,'whatsapp'))return {block:limitMessage(allowed,'whatsapp')};
  }
  const personal=await readState(db,user.id),profile=personal.data?.profile,zone=validTimeZone(profile?.timeZone)?profile.timeZone:'America/Sao_Paulo';

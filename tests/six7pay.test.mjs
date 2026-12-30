@@ -212,7 +212,7 @@ test('Six7Pay: renovação antecipada soma dias ao fim da vigência; pedido mant
  // A página inicial recebe só o que está à venda e não mostra o número de respostas do WhatsApp.
  const anon=(await (await call('plans')).json());
  assert.deepEqual(anon.plans.map(p=>[p.id,p.days,p.priceCents,p.appMonthly,p.whatsapp,p.whatsappMonthly]),
-  [['mentra_anual',365,58800,1700,true,undefined],['mentra_trimestral',90,19500,1700,true,undefined],['mentra_mensal',30,9900,1700,true,undefined]]);
+  [['mentra_anual',365,58800,null,true,undefined],['mentra_trimestral',90,19500,null,true,undefined],['mentra_mensal',30,9900,null,true,undefined]]);
  const first=(await (await call('six7pay/checkout',{plan:'mentra_mensal'},cookie)).json()).order;
  assert.equal(first.amount,9900);
  assert.equal((await pay()).status,'paid');

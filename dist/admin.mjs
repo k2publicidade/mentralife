@@ -3,7 +3,6 @@
 // Toda permissão é conferida no Worker; esta tela só organiza as ações.
 import {api,send,subscriptionLabel} from './platform.mjs';
 import {escapeHtml as esc,parseMoney} from './core.mjs';
-import {LEGAL} from './legal.mjs';
 import {adminSession,showAdminLogin,showAdminDenied} from './admin-access.mjs';
 
 const app=document.querySelector('#admin-app'),root=document.querySelector('#admin-content'),status=document.querySelector('#admin-status');
@@ -48,8 +47,9 @@ const statusPill=s=>`<span class="am-pill ${TONE[s]||''}">${esc(subscriptionLabe
 const LEGACY={essencial:'Mensal (anterior)',plus:'Trimestral (anterior)',premium:'Anual (anterior)'};
 const planName=id=>state.catalog.plans.find(p=>p.id===id)?.name||LEGACY[id]||id||'—';
 const inTrial=u=>u.trial_ends_at>Date.now()&&u.current_period_end<=u.trial_ends_at&&!LEGACY[u.plan];
-// Total do mês, app e WhatsApp somados.
-const planLimit=u=>{if(inTrial(u))return LEGAL.trialAppReplies+LEGAL.trialWhatsappReplies;const p=state.catalog.plans.find(p=>p.id===u.plan);return p?p.appMonthly+p.whatsappMonthly:LEGACY[u.plan]?2000:0;};
+const quota=n=>n===null?'sem limite':fmtNum(n);
+// Zero: sem limite. Total do mês, app e WhatsApp somados.
+const planLimit=u=>{const p=state.catalog.plans.find(p=>p.id===u.plan);return p?(p.appMonthly===null||p.whatsappMonthly===null?0:p.appMonthly+p.whatsappMonthly):LEGACY[u.plan]?2000:0;};
 const userPlan=u=>planName(u.plan)+(inTrial(u)?' (em teste grátis)':'');
 
 /* ---------- Estado ---------- */
@@ -249,7 +249,7 @@ async function loadUsers(){
   <td class="am-col-plan">${esc(userPlan(u))}</td>
   <td class="am-col-status">${statusPill(s)}</td>
   <td class="am-col-end num">${s==='active'?fmtDate(u.current_period_end):s==='expired'?`venceu ${fmtDate(u.current_period_end)}`:'—'}</td>
-  <td class="am-col-usage"><div class="am-usage"><span class="num">${fmtNum(u.requests)} de ${fmtNum(limit)}</span><div class="am-bar${pct>=100?' danger':pct>=80?' warn':''}"><i style="width:${pct}%"></i></div></div></td>
+  <td class="am-col-usage"><div class="am-usage"><span class="num">${fmtNum(u.requests)}${limit?` de ${fmtNum(limit)}`:' · sem limite'}</span>${limit?`<div class="am-bar${pct>=100?' danger':pct>=80?' warn':''}"><i style="width:${pct}%"></i></div>`:''}</div></td>
   <td class="am-col-act"><button type="button" class="am-btn ghost sm" data-open-user="${esc(u.id)}">Gerenciar</button></td>
  </tr>`;}).join('')}
  </tbody></table></div>
@@ -272,12 +272,12 @@ function openDrawer(user){
    <div><dt>Situação</dt><dd>${statusPill(s)}</dd></div>
    <div><dt>Plano</dt><dd>${esc(userPlan(user))}</dd></div>
    <div><dt>Acesso até</dt><dd class="num">${s==='active'||s==='expired'?fmtDate(user.current_period_end):'—'}</dd></div>
-   <div><dt>IA neste mês</dt><dd class="num">${fmtNum(user.requests)} de ${fmtNum(limit)}</dd></div>
+   <div><dt>IA neste mês</dt><dd class="num">${fmtNum(user.requests)}${limit?` de ${fmtNum(limit)}`:' · sem limite'}</dd></div>
    <div><dt>Cadastro</dt><dd class="num">${fmtDate(user.created_at)}</dd></div>
    <div><dt>Tipo</dt><dd>${user.role==='admin'?'Administrador':'Assinante'}</dd></div>
   </dl>
   <div class="am-quick"><div><b>${quickLabel}</b><p>Mantém o plano ${esc(planName(user.plan))} e libera até ${fmtDate(Date.now()+30*86400000)}.</p></div><button type="button" class="am-btn sm" data-quick-activate>${s==='active'?'Renovar':'Ativar'}</button></div>
-  <fieldset class="am-field"><legend>Plano</legend><div class="am-seg wrap">${[...(LEGACY[user.plan]?[{id:user.plan,name:LEGACY[user.plan],note:'mantém o contratado'}]:[]),...state.catalog.plans].map(p=>`<label class="am-opt"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===user.plan?'checked':''}><span>${esc(p.name)}<small>${p.note||(p.whatsappMonthly?`app ${fmtNum(p.appMonthly)} · WhatsApp ${fmtNum(p.whatsappMonthly)}`:`app ${fmtNum(p.appMonthly)}`)}</small></span></label>`).join('')}</div></fieldset>
+  <fieldset class="am-field"><legend>Plano</legend><div class="am-seg wrap">${[...(LEGACY[user.plan]?[{id:user.plan,name:LEGACY[user.plan],note:'mantém o contratado'}]:[]),...state.catalog.plans].map(p=>`<label class="am-opt"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===user.plan?'checked':''}><span>${esc(p.name)}<small>${p.note||`app ${quota(p.appMonthly)} · WhatsApp ${quota(p.whatsappMonthly)}`}</small></span></label>`).join('')}</div></fieldset>
   <fieldset class="am-field"><legend>Situação</legend><div class="am-seg">${[['active','Ativo','Libera a IA'],['pending','Aguardando','Sem IA'],['canceled','Cancelado','Encerra']].map(([v,l,h])=>`<label class="am-opt st-${v}"><input type="radio" name="status" value="${v}" ${v===(s==='expired'?'active':user.status)?'checked':''}><span>${l}<small>${h}</small></span></label>`).join('')}</div></fieldset>
   <fieldset class="am-field" data-days-field><legend>Duração do acesso, a partir de hoje</legend><div class="am-seg wrap">${PRESETS.map(n=>`<label class="am-opt"><input type="radio" name="preset" value="${n}" ${n===30?'checked':''}><span>${n===365?'1 ano':`${n} dias`}</span></label>`).join('')}<label class="am-opt"><input type="radio" name="preset" value="custom"><span>Outro</span></label></div>
    <label class="am-custom-days" data-custom-days hidden>Quantidade de dias <input class="am-input" name="days" type="number" min="1" max="366" value="30" inputmode="numeric"></label></fieldset>
@@ -334,8 +334,8 @@ function renderPlans(){
   <label>Descrição <small>Até 240 caracteres. Aparece no cartão do plano.</small><textarea name="${t}.description" maxlength="240" rows="3" required>${esc(p.description)}</textarea></label>
   ${offers.map(o=>`<label>Preço ${esc(o.cycle)} <small>Libera ${o.days} dias.${o.installments>1?` Total cobrado no cartão em ${o.installments}x: use um valor que divida certo.`:''}</small><span class="am-money"><input name="${esc(o.id)}.price" value="${money(o.priceCents)}" inputmode="decimal" required aria-label="${esc(o.name)}, preço em R$"></span></label>
   <label class="am-check"><input type="checkbox" name="${esc(o.id)}.onSale" ${o.onSale?'checked':''}> <span>${esc(o.name)} à venda</span></label>`).join('')}
-  <label>Respostas da IA no app por mês <input name="${t}.appMonthly" type="number" min="1" max="1000000" value="${p.appMonthly}" required></label>
-  <label>Respostas pelo WhatsApp por mês <small>Zero: o plano não inclui o WhatsApp.</small><input name="${t}.whatsappMonthly" type="number" min="0" max="1000000" value="${p.whatsappMonthly}" required></label>
+  <label>Respostas da IA no app por mês <small>Vazio: sem limite.</small><input name="${t}.appMonthly" type="number" min="1" max="1000000" value="${p.appMonthly??''}"></label>
+  <label>Respostas pelo WhatsApp por mês <small>Vazio: sem limite. Zero: o plano não inclui o WhatsApp.</small><input name="${t}.whatsappMonthly" type="number" min="0" max="1000000" value="${p.whatsappMonthly??''}"></label>
  </fieldset>`;}).join('')}</div>
  <div class="am-savebar" data-savebar><p data-save-state>Nenhuma alteração pendente.</p><div><button type="button" class="am-btn ghost" data-discard-plans disabled>Descartar</button><button class="am-btn" type="submit">Salvar os planos</button></div></div>
  </form>`;
@@ -351,7 +351,7 @@ async function savePlans(form){
   const priceCents=parseMoney(String(raw[p.id+'.price']||'').trim()),description=String(raw[p.tier+'.description']||'').trim();
   if(!description)throw Error(`Preencha a descrição do plano ${p.tierName}.`);
   if(!priceCents)throw Error(`Informe o preço do ${p.name} no formato 99,90.`);
-  const limit=(key,min)=>{const text=String(raw[p.tier+'.'+key]??'').trim(),n=Number(text);if(!text||!Number.isInteger(n)||n<min||n>1000000)throw Error(`Confira os limites do plano ${p.tierName}: use números inteiros de ${min} a 1.000.000.`);return n;};
+  const limit=(key,min)=>{const text=String(raw[p.tier+'.'+key]??'').trim(),n=Number(text);if(!text)return null;if(!Number.isInteger(n)||n<min||n>1000000)throw Error(`Confira os limites do plano ${p.tierName}: use números inteiros de ${min} a 1.000.000.`);return n;};
   return {id:p.id,description,priceCents,onSale:Boolean(raw[p.id+'.onSale']),appMonthly:limit('appMonthly',1),whatsappMonthly:limit('whatsappMonthly',0)};
  });
  if(!plans.some(p=>p.onSale))throw Error('Deixe pelo menos uma opção à venda.');

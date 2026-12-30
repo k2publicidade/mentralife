@@ -65,7 +65,7 @@ test('cartão verificado com R$ 1,00 estornado libera 7 dias grátis com renova�
   for(const row of DB.sql.prepare(`SELECT * FROM "${name}"`).all()){const dump=JSON.stringify(row);assert.ok(!dump.includes(NUMBER),name);assert.ok(!dump.includes('"123"'),name);if(name!=='payment_methods')assert.ok(!dump.includes(CPF),name);}
  const me=await call('me',null,user.cookie);
  assert.equal(me.body.billing.inTrial,true);assert.equal(me.body.billing.autoRenew,true);assert.equal(me.body.billing.card.last4,'1111');
- assert.equal(me.body.billing.nextCharge.cents,9900);assert.equal(me.body.billing.nextCharge.at,sub.trial_ends_at);assert.equal(me.body.billing.notice,null);assert.deepEqual(me.body.usage.limits,{app:400,whatsapp:100});assert.equal(me.body.billing.trialEligible,false);
+ assert.equal(me.body.billing.nextCharge.cents,9900);assert.equal(me.body.billing.nextCharge.at,sub.trial_ends_at);assert.equal(me.body.billing.notice,null);assert.deepEqual(me.body.usage.limits,{app:null,whatsapp:null});assert.equal(me.body.billing.trialEligible,false);
  // Segundo pedido de teste na mesma conta: recusado sem nova cobrança.
  const before=calls.length;assert.equal((await call('card/trial',form(),user.cookie)).status,409);assert.equal(calls.length,before);
 });
@@ -186,13 +186,13 @@ test('trocar de plano: no teste muda a primeira cobrança; com plano pago vale n
  await call('card/trial',form(),user.cookie);
  assert.equal((await choose('premium')).status,400,'fora da venda');assert.equal((await choose('mentra_trimestral',{authorizeRenewal:false})).status,400);
  assert.equal((await choose('mentra_trimestral')).status,200);
- let me=(await call('me',null,user.cookie)).body;assert.equal(me.billing.nextCharge.cents,19500);assert.equal(me.billing.inTrial,true);assert.equal(me.usage.limits.whatsapp,100,'segue no teste');
+ let me=(await call('me',null,user.cookie)).body;assert.equal(me.billing.nextCharge.cents,19500);assert.equal(me.billing.inTrial,true);assert.equal(me.usage.limits.whatsapp,null,'segue no teste');
  const end=me.billing.trialEndsAt;await cardRenewals(env,end+1);
  let sub=DB.sql.prepare('SELECT * FROM subscriptions').get();assert.equal(sub.offer,'mentra_trimestral');
  // Já no plano pago (fim do teste no passado).
  DB.sql.prepare('UPDATE subscriptions SET trial_ends_at=1').run();
  const change=await choose('mentra_mensal');assert.equal(change.status,200);assert.equal(change.body.startsAt,sub.current_period_end);
- me=(await call('me',null,user.cookie)).body;assert.equal(me.subscription.plan,'mentra_trimestral');assert.equal(me.usage.limits.whatsapp,300);assert.equal(me.billing.nextCharge.cents,9900);
+ me=(await call('me',null,user.cookie)).body;assert.equal(me.subscription.plan,'mentra_trimestral');assert.equal(me.usage.limits.whatsapp,null);assert.equal(me.billing.nextCharge.cents,9900);
  await cardRenewals(env,sub.current_period_end-1000);
  sub=DB.sql.prepare('SELECT * FROM subscriptions').get();assert.equal(sub.offer,'mentra_mensal');assert.equal(sub.renewal_offer,null);
  assert.deepEqual(calls.filter(c=>c.body?.card?.token).map(c=>c.body.amount),[19500,9900]);
@@ -230,13 +230,12 @@ test('os 7 dias do teste de ponta a ponta: cadastro, cartão, app, WhatsApp, avi
  // Sexto dia: a resposta leva o aviso uma vez.
  DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()+2*DAY,Date.now()+2*DAY);
  assert.match(await whatsapp(),/^ok\n\nAna, estou adorando.*3x de R\$\s65 \(R\$\s195 por trimestre\)/);assert.equal(await whatsapp(),'ok');
- DB.sql.prepare('UPDATE plan_usage SET whatsapp=100,app=400').run();
- assert.match(await whatsapp(),/100 respostas de WhatsApp do teste grátis/);assert.equal(await whatsapp(),null);
- const full=await chat();assert.equal(full.status,429);assert.match(full.body.error,/teste grátis/);
- // Fim do teste: cobra o trimestral em 3x e os limites passam a ser os do plano.
+ DB.sql.prepare('UPDATE plan_usage SET whatsapp=9000,app=9000').run();
+ assert.equal(await whatsapp(),'ok','sem limite no teste');assert.equal((await chat()).status,200);
+ // Fim do teste: cobra o trimestral em 3x e continua sem limite.
  DB.sql.prepare('UPDATE subscriptions SET current_period_end=?,trial_ends_at=?').run(Date.now()-1,Date.now()-1);
  assert.equal((await chat()).status,403);await cardRenewals(env);
  assert.equal(payments.filter(c=>c.body?.card?.token).at(-1).body.amount,19500);assert.equal(payments.filter(c=>c.body?.card?.token).at(-1).body.installments,3);
- const after=await chat();assert.equal(after.body.usage.app,1);assert.deepEqual(after.body.usage.limits,{app:1700,whatsapp:300});
+ const after=await chat();assert.equal(after.body.usage.app,1);assert.deepEqual(after.body.usage.limits,{app:null,whatsapp:null});
  assert.equal(await whatsapp(),'ok');assert.ok(end);
 });

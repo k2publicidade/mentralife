@@ -19,7 +19,7 @@ A Six7Pay não oferece link de pagamento nem webhook. Por isso a cobrança acont
 - O parcelamento vai em `installments` na cobrança do cartão, com `interest: 'STORE'` (sem juros para o cliente). As parcelas são fixas no código, e o /admin só aceita preço que divida certo por elas. **A confirmar com a Six7Pay:** se a conta aceita 3x e 12x, a taxa de cada um e em quantos dias o valor é repassado.
 - Quem assinou antes mantém preço e limites até o fim do período já pago; depois, só é cobrado se escolher um período do plano novo.
 - O pedido grava `amount`, `days` e `offer` (migração `0022_planos.sql`). Mudar o catálogo depois não altera o que um pedido já criado libera.
-- Limites por mês: 1.700 respostas no app e 300 no WhatsApp, contadas em `plan_usage` (`server/usage.mjs`). Quando o WhatsApp acaba, a pessoa recebe um único aviso no período e continua no app. O Mentra Futuro não tem limite.
+- Mensagens sem limite no app e no WhatsApp, inclusive no teste grátis; o uso continua contado em `plan_usage` (`server/usage.mjs`). O painel aceita definir um limite por mês (campo vazio = sem limite). O Mentra Futuro também não tem limite.
 
 ### Regras de segurança
 
@@ -77,7 +77,7 @@ Depois disso, `SIX7PAY_CHECKOUT` foi para `on` em produção.
 
 Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card_trial.sql` e `0022_planos.sql`. Ligado por `SIX7PAY_CARD=on` (`vars` do Worker).
 
-- **Teste grátis:** conta nova, sem pagamento anterior, cadastra o cartão em Planos e autoriza a renovação automática. Escolhe o período que começa depois e ganha 7 dias com tudo liberado (`LEGAL.trialDays`), com até 400 respostas no app e 100 no WhatsApp. Um teste por conta, por cartão e por CPF (`trial_claims`, só HMAC, apagado após 2 anos).
+- **Teste grátis:** conta nova, sem pagamento anterior, cadastra o cartão em Planos e autoriza a renovação automática. Escolhe o período que começa depois e ganha 7 dias com tudo liberado (`LEGAL.trialDays`), com mensagens sem limite. Um teste por conta, por cartão e por CPF (`trial_claims`, só HMAC, apagado após 2 anos).
 - **Verificação do cartão:** a Six7Pay só devolve o token numa cobrança real. O Worker cobra R$ 1,00 (`CREDIT`, `create_token: true`, `Idempotency-Key: mentra-cv-<id>`) e estorna na hora (`estorno-cv-<id>`). Estorno não confirmado fica `reversal_pending` em `card_verifications` e o cron tenta de novo. Verificação sem resposta é procurada pela referência e estornada se tiver sido aprovada.
 - **Aviso:** um só, no 5º dia, com o período, o valor e a data. Aparece em Hoje até a pessoa tocar em "Continuar com a Mentra" (`POST /api/card/notice`) ou vai junto de uma resposta do WhatsApp, o que vier primeiro (`trial_notice_at`). O valor e a data ficam sempre visíveis ao cadastrar o cartão, em Planos e em Meu espaço.
 - **Trocar de período:** `POST /api/card/plan` guarda a escolha em `renewal_offer`, sem cobrar na hora.

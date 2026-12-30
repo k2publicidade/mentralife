@@ -78,7 +78,9 @@ test('gateway: assinatura inativa, limite do plano, tipo não suportado e áudio
  assert.match((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,/não consigo ouvir áudios/);
  c.env.AI={run:async()=>({text:'Quanto gastei este mês?'})};
  assert.equal((await c.message('5511911111111','',{kind:'audio',audio,mime:'audio/wav'})).body.reply,'ok');assert.equal(ai.calls.at(-1).messages.at(-1).content,'Quanto gastei este mês?');
- c.DB.sql.prepare('UPDATE plan_usage SET whatsapp=300 WHERE user_id=?').run(a.id);const spoken=ai.calls.length;
+ c.DB.sql.prepare('UPDATE plan_usage SET whatsapp=50000 WHERE user_id=?').run(a.id);assert.equal((await c.message('5511911111111','sem limite')).body.reply,'ok');
+ // Limite definido no painel.
+ c.DB.sql.prepare("INSERT INTO product_settings(key,value,updated_at) VALUES('offers',?,?)").run(JSON.stringify(DEFAULT_OFFERS.map(o=>({...o,whatsappMonthly:300}))),Date.now());const spoken=ai.calls.length;
  // Limite do WhatsApp: um único aviso, depois silêncio, sem transcrever nem consultar a IA. O app continua.
  assert.match((await c.message('5511911111111','mais uma')).body.reply,/limite de respostas pelo WhatsApp deste mês.*chat do aplicativo/);
  assert.equal((await c.message('5511911111111','e agora?')).body.reply,null);c.env.AI={run:async()=>{throw Error('não deveria transcrever');}};

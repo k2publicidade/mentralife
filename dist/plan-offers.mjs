@@ -23,17 +23,17 @@ export function priceMarkup(p,plans=[]){
  return `<p class="plan-price promo">${off?`<span class="plan-price-from">De <s>${brlShort(p.priceCents+off)}</s></span> `:''}<span class="plan-price-now">${off?'por ':''}<strong>${mainPrice(p)}</strong></span> <small>${brlShort(p.priceCents)} por ${per}${off?`, com ${brlShort(off)} de desconto`:''}</small></p>`;
 }
 export const planFinePrint=(plans=[])=>plans.some(p=>savings(p,plans))?'<p class="plan-fineprint">Desconto em relação ao mesmo tempo no plano mensal. Parcelas sem juros. No cartão, a assinatura renova no mesmo valor até você cancelar. No PIX, o total é pago à vista.</p>':'';
-/** O que está incluído, igual nos três períodos. O número do WhatsApp só vem do servidor para quem já entrou. */
+/** O que está incluído, igual nos três períodos. Sem limite de mensagens, salvo se o painel definir um. */
 export function planFeatures(p){
- return [`${number(p.appMonthly)} respostas da IA no app por mês`,p.whatsappMonthly?`${number(p.whatsappMonthly)} respostas pelo WhatsApp por mês`:'Mentra no WhatsApp, com limite mensal','Agenda, tarefas e documentos','Finanças e recibos em PDF','Mentra Futuro, Impulso e bem-estar'];
+ return [p.appMonthly?`${number(p.appMonthly)} respostas da IA no app por mês`:'Mensagens com a IA sem limite',p.whatsappMonthly?`${number(p.whatsappMonthly)} respostas pelo WhatsApp por mês`:p.whatsappMonthly===0||p.whatsapp===false?'':'Mentra no app e no WhatsApp','Agenda, tarefas e documentos','Finanças e recibos em PDF','Mentra Futuro, Impulso e bem-estar'].filter(Boolean);
 }
-export const monthlyText=p=>`${number(p.appMonthly)} respostas da IA no app${p.whatsappMonthly?` e ${number(p.whatsappMonthly)} no WhatsApp`:''} por mês`;
+export const monthlyText=p=>p.appMonthly?`${number(p.appMonthly)} respostas da IA no app${p.whatsappMonthly?` e ${number(p.whatsappMonthly)} no WhatsApp`:''} por mês`:'Mensagens sem limite, no app e no WhatsApp';
 
 /** "Neste mês: 12 de 1.700 respostas no app e 3 de 300 no WhatsApp." */
 export function usageText(usage={}){
- const {limits,kind}=usage;if(!limits)return '';
+ const {limits,kind}=usage;if(!limits||!usage.pooled&&!limits.app&&!limits.whatsapp)return '';
  if(usage.pooled)return `${number(usage.requests)} de ${number(limits.app)} mensagens de IA usadas neste mês. A contagem recomeça no dia 1º.`;
- const parts=[`${number(usage.app)} de ${number(limits.app)} respostas da IA no app`];
+ const parts=[];if(limits.app)parts.push(`${number(usage.app)} de ${number(limits.app)} respostas da IA no app`);
  if(limits.whatsapp)parts.push(`${number(usage.whatsapp)} de ${number(limits.whatsapp)} no WhatsApp`);
  return kind==='trial'?`No seu teste grátis: ${parts.join(' e ')}.`:`Neste mês: ${parts.join(' e ')}. A contagem recomeça no dia 1º.`;
 }
