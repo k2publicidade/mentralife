@@ -20,7 +20,7 @@ const DAY=86400000;
 function planChoiceMarkup({mode,plans,selected,days,startsAt}){
  const list=onSale(plans),chosen=list.some(p=>p.id===selected)?selected:(list.find(p=>p.cycle==='mensal')||list[0])?.id;
  const detail=p=>mode==='trial'?`${days} dias grátis, depois ${priceText(p)}`:mode==='renew'?`${priceText(p)}, a partir de ${dateBR(startsAt)}`:`${priceText(p)}. Primeira cobrança agora`;
- return `<fieldset class="card-plans"><legend>${mode==='trial'?'Como prefere continuar depois?':'Período'}</legend>${list.map(p=>`<label class="card-plan"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===chosen?'checked':''} required><span><strong>${esc(p.name)}${p.cycle==='anual'?' <em>melhor valor</em>':''}</strong><small>${detail(p)}</small></span></label>`).join('')}</fieldset>`;
+ return `<fieldset class="card-plans"><legend>${mode==='trial'?'Como prefere continuar depois?':'Período'}</legend>${list.map(p=>`<label class="card-plan"><input type="radio" name="plan" value="${esc(p.id)}" ${p.id===chosen?'checked':''} required><span><strong>${esc(p.name)}</strong><small>${detail(p)}</small></span></label>`).join('')}</fieldset>`;
 }
 const termsMarkup=needsTerms=>needsTerms?`<label class="legal-accept"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="${LEGAL_LINKS.terms}" target="_blank" rel="noopener">Termos de Uso</a> (versão ${esc(LEGAL.termsVersion)}) e li o <a href="${LEGAL_LINKS.privacy}" target="_blank" rel="noopener">Aviso de Privacidade</a>.</span></label>`:'';
 

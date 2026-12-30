@@ -19,7 +19,7 @@ test('app nativo não exibe preço nem inicia checkout externo (App Store 3.1.1 
 });
 
 test('web mantém o fluxo de pagamento',()=>{
- assert.match(plansMarkup(subscription,plans,{},true),/Pagar 1 mês com PIX · R\$\s99,00/);
+ assert.match(plansMarkup(subscription,plans,{},true),/Pagar com PIX · R\$\s99,00/);
 });
 
 test('runtime nativo e bootstrap não abrem checkout',()=>{

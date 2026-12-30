@@ -44,10 +44,10 @@ test('limites em vigor: teste grátis, plano contratado e plano anterior',async(
 test('tela Planos: parcela com o total, desconto, uso por canal e PIX à vista',()=>{
  const plans=DEFAULT_OFFERS,usage={kind:'plan',app:12,whatsapp:3,limits:{app:1700,whatsapp:300}};
  const html=plansMarkup({plan:'mentra_mensal',status:'active',current_period_end:Date.now()+DAY},plans.map(p=>({...p,name:p.name+'<img src=x onerror=bad>'})),usage,true);
- assert.match(html,/12 de 1\.700 respostas da IA no app e 3 de 300 no WhatsApp/);assert.match(html,/12x de R\$\s49<\/strong><\/p><p class="plan-total">R\$\s588 por ano, sem juros<\/p><p class="plan-off">R\$\s600 de desconto/);
+ assert.match(html,/12 de 1\.700 respostas da IA no app e 3 de 300 no WhatsApp/);assert.match(html,/De <s>R\$\s1\.188<\/s><\/span> <span class="plan-price-now">por <strong>12x de R\$\s49<\/strong><\/span> <small>R\$\s588 por ano, com R\$\s600 de desconto/);
  assert.match(html,/R\$\s99<\/strong> <small>por mês/);assert.doesNotMatch(html,/<img src=x|undefined|NaN/);
- assert.ok(html.indexOf('12x de')<html.indexOf('3x de'));assert.match(html,/MELHOR VALOR/);
- assert.match(html,/data-platform-plan="mentra_trimestral" >Renovar 3 meses com PIX · R\$\s195,00/);
- assert.match(plansMarkup({plan:'plus',status:'expired'},plans,{},true),/data-platform-plan="mentra_anual" >Pagar 1 ano com PIX · R\$\s588,00/);
+ assert.ok(html.indexOf('3x de')<html.indexOf('12x de'),'do mais curto ao mais longo, como no site');assert.match(html,/1\.700 respostas da IA no app e 300 no WhatsApp por mês/);
+ assert.match(html,/data-platform-plan="mentra_trimestral" >Renovar com PIX · R\$\s195,00/);
+ assert.match(plansMarkup({plan:'plus',status:'expired'},plans,{},true),/data-platform-plan="mentra_anual" >Pagar com PIX · R\$\s588,00/);
  assert.equal(saleOffers([{...plans[0],onSale:false},plans[1]]).length,1,'o que está fora da venda não aparece');
 });

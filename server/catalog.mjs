@@ -2,7 +2,7 @@
 // Quem assinou antes (subscriptions.offer vazio) segue em LEGACY_PLANS até o fim do período pago.
 // subscriptions.plan e six7pay_orders.plan têm um CHECK com os ids antigos; `plan` guarda o equivalente.
 export const PLAN_IDS=['essencial','plus','premium'];
-export const PLAN={tier:'mentra',tierName:'Mentra Life',description:'Tudo da Mentra em um plano só: o aplicativo completo, a conversa pelo WhatsApp e o Mentra Futuro.'};
+export const PLAN={tier:'mentra',tierName:'Mentra Life',description:'Acesso completo: rotina, finanças, documentos, WhatsApp, Mentra Futuro e a IA da Mentra.'};
 // No cartão, o trimestral e o anual são parcelados sem juros para o cliente (installments).
 const offer=(cycle,plan,name,days,priceCents,installments)=>({id:'mentra_'+cycle,cycle,plan,name,days,priceCents,installments,...PLAN,onSale:true,appMonthly:1700,whatsappMonthly:300,currency:'BRL'});
 export const DEFAULT_OFFERS=[

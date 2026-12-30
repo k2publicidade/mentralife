@@ -15,16 +15,19 @@ export function savings(p,plans=[]){
  const month=plans.find(x=>x.cycle==='mensal'&&x.onSale&&x.priceCents);
  return month&&p.days>=90?Math.max(0,month.priceCents*Math.round(p.days/30)-p.priceCents):0;
 }
-export const saleOffers=(plans=[])=>plans.filter(p=>p.onSale&&p.priceCents);
+/** À venda, do período mais curto ao mais longo. */
+export const saleOffers=(plans=[])=>plans.filter(p=>p.onSale&&p.priceCents).sort((a,b)=>a.days-b.days);
 export function priceMarkup(p,plans=[]){
- const off=savings(p,plans);
- return `<p class="plan-price"><strong>${mainPrice(p)}</strong>${p.installments>1?'':` <small>por ${periodLabel(p.days)}</small>`}</p><p class="plan-total">${p.installments>1?`${brlShort(p.priceCents)} por ${periodLabel(p.days)}, sem juros`:'Sem compromisso de tempo'}</p>${off?`<p class="plan-off">${brlShort(off)} de desconto</p>`:''}`;
+ const off=savings(p,plans),per=periodLabel(p.days);
+ if(!(p.installments>1))return `<p class="plan-price"><strong>${mainPrice(p)}</strong> <small>por ${per}</small></p>`;
+ return `<p class="plan-price promo">${off?`<span class="plan-price-from">De <s>${brlShort(p.priceCents+off)}</s></span> `:''}<span class="plan-price-now">${off?'por ':''}<strong>${mainPrice(p)}</strong></span> <small>${brlShort(p.priceCents)} por ${per}${off?`, com ${brlShort(off)} de desconto`:''}</small></p>`;
 }
+export const planFinePrint=(plans=[])=>plans.some(p=>savings(p,plans))?'<p class="plan-fineprint">Desconto em relação ao mesmo tempo no plano mensal. Parcelas sem juros. No cartão, a assinatura renova no mesmo valor até você cancelar. No PIX, o total é pago à vista.</p>':'';
 /** O que está incluído, igual nos três períodos. O número do WhatsApp só vem do servidor para quem já entrou. */
 export function planFeatures(p){
- return ['Agenda, tarefas e documentos','Finanças e recibos em PDF','Mentra Futuro, para simular decisões','Impulso, saúde e bem-estar',
-  `Até ${number(p.appMonthly)} respostas da IA no app por mês`,p.whatsappMonthly?`Até ${number(p.whatsappMonthly)} respostas pelo WhatsApp por mês`:'Mentra no seu WhatsApp, com limite mensal mostrado antes de contratar'];
+ return [`${number(p.appMonthly)} respostas da IA no app por mês`,p.whatsappMonthly?`${number(p.whatsappMonthly)} respostas pelo WhatsApp por mês`:'Mentra no WhatsApp, com limite mensal','Agenda, tarefas e documentos','Finanças e recibos em PDF','Mentra Futuro, Impulso e bem-estar'];
 }
+export const monthlyText=p=>`${number(p.appMonthly)} respostas da IA no app${p.whatsappMonthly?` e ${number(p.whatsappMonthly)} no WhatsApp`:''} por mês`;
 
 /** "Neste mês: 12 de 1.700 respostas no app e 3 de 300 no WhatsApp." */
 export function usageText(usage={}){
