@@ -35,7 +35,7 @@ As chaves VAPID já estão geradas no arquivo privado `.dev.vars.push`; não pre
 - Informar identificação do operador, contato real de suporte, responsável e horários de atendimento.
 - Aprovar termos, política de privacidade, retenção, suporte, backups e resposta a incidentes para os dados que pretende operar, incluindo saúde informada e envio opcional de áudio à Cloudflare/notas à IA.
 - Definir capacidade/limites comerciais e aprovar o custo de infraestrutura. Limites técnicos atuais: estado de organização de 5 MB, arquivo de documento até 500 KB, caixa de mídias pendentes até 5 MB/100 mensagens, áudio até 2 MB, vinte áudios distintos/dia UTC.
-- Se quiser verificação de e-mail/entrega transacional, escolher a conta/provedor remetente; a recuperação atual funciona por código pessoal de uso rotacionado.
+- Nova senha por e-mail: conta da Resend, domínio e chave. Ver SENHA-POR-EMAIL.md. A recuperação pelo código pessoal continua funcionando.
 
 Depois do acesso e dessas decisões, ainda precisam ser executados: deploy/homologação remotos, ensaio de restauração, monitoramento/alertas e testes finais de aparelhos. Não são apenas campos para você preencher: são verificações técnicas que continuam sob responsabilidade de quem implanta.
 
