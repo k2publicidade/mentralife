@@ -7,7 +7,7 @@ const minute=60000,hour=60*minute,day=24*hour;
 const BASE='https://painel.six7pay.com.br';
 const OPEN=['creating','pending','unknown'];
 const PAID=['PAID','APPROVED'];
-const CLOSED=['CANCELED','CANCELLED','EXPIRED','FAILED','ABANDONED','REFUSED','UPSTREAM_ERROR'];
+const CLOSED=['DENIED','REJECTED','CANCELED','CANCELLED','EXPIRED','FAILED','ABANDONED','REFUSED','UPSTREAM_ERROR'];
 
 export const six7payReady=env=>Boolean(env.SIX7PAY_API_KEY);
 // The key alone keeps reconciliation running; SIX7PAY_CHECKOUT=on also shows the purchase button.
@@ -122,7 +122,10 @@ async function refresh(env,order,minGap=10000){
  if(PAID.includes(status)){
   if(amount!==undefined&&amount!==order.amount){console.warn('six7pay_amount_mismatch',{order:order.id});return order;}
   await activate(db,order,now);
- }else if(CLOSED.includes(status))await close(db,order.id,'canceled');
+ }else if(CLOSED.includes(status)){
+  await close(db,order.id,'canceled');
+  if(order.method==='card')await db.prepare("UPDATE subscriptions SET renewal_error='Cartão recusado.' WHERE user_id=? AND (renewal_error LIKE 'Cobrança em análise%' OR renewal_error LIKE 'A operadora não respondeu%')").bind(order.user_id).run();
+ }
  else if(!order.pix_code&&!order.qr_image)await saveQr(env,order,result.data);
  return load(db,order.id);
 }
@@ -283,7 +286,7 @@ async function watchRefunds(env,now){
 export async function six7payReconcile(env){
  if(!six7payReady(env))return;
  const {DB:db}=env,now=Date.now();
- await db.prepare(`UPDATE six7pay_orders SET status='canceled' WHERE status IN ('creating','pending','unknown') AND created_at<?`).bind(now-8*hour).run();
+ await db.prepare(`UPDATE six7pay_orders SET status='canceled' WHERE status IN ('creating','pending','unknown') AND created_at<CASE WHEN method='card' THEN ? ELSE ? END`).bind(now-7*day,now-8*hour).run();
  // Recent orders every 30 s, older ones every 5 min, at most 10 upstream lookups per run.
  const rows=(await db.prepare(`SELECT * FROM six7pay_orders WHERE status IN ('creating','pending','unknown')
   AND (checked_at IS NULL OR checked_at<CASE WHEN created_at>? THEN ? ELSE ? END) ORDER BY COALESCE(checked_at,0) LIMIT 10`)
