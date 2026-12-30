@@ -91,6 +91,8 @@ Código em `server/card.mjs`, tela em `dist/card-ui.mjs`, migrações `0018_card
 - **Cancelar:** Planos ou Meu espaço → Cancelar renovação automática (`POST /api/card/renewal`), ou remover o cartão (`DELETE /api/card`). Nada mais é cobrado; o acesso vai até o fim do período.
 - **Sem direito ao teste** (já pagou antes): "Assinar com cartão" (`POST /api/card` com `plan`) cobra o plano na hora e liga a renovação.
 - **Dados guardados:** token da Six7Pay, bandeira, 4 últimos números, validade e dados do titular exigidos pela bandeira (nome, CPF, telefone, endereço) em `payment_methods`. Número e CVV passam pelo Worker só para a Six7Pay e nunca são gravados nem registrados em log (os testes conferem todas as tabelas).
+- **CPF do titular dentro de `card`:** a [tokenização da Paytime](https://docs-parceiro.paytime.com.br/docs/tokenizacao-de-cartao-na-transacao) marca `card.holder_document` como obrigatório com `create_token`. As 4 primeiras tentativas reais (30/12/2026, dois cartões) foram sem ele e voltaram `422 PAYTIME_ERROR`. O campo passou a ser enviado; falta confirmar com um cartão real. Se continuar, pergunte à Six7Pay se crédito online e tokenização estão liberados para o estabelecimento.
+- **`PAYTIME_ERROR` não é recusa do banco:** a pessoa lê que o problema não é o cartão, o motivo fica em `card_verifications.detail` (sem números) e o cron procura a tentativa e estorna se tiver sido aprovada.
 - **3DS (antifraude):** desligado. Se o banco exigir autenticação (`analyse_status: WAITING_AUTH`), a pessoa é orientada a usar outro cartão. Ligar o 3DS exige SDK e domínio autorizado pela Six7Pay.
 - **Apps das lojas:** não mostram nem cadastram cartão (Apple 3.1.1).
 
