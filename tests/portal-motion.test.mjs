@@ -36,8 +36,8 @@ test('portal: a folha do portal entra por último e respeita movimento reduzido 
 });
 
 test('portal: a página mantém os pontos de apoio usados pelo app e pelos testes', () => {
-  const source = read('platform.mjs');
-  for (const hook of ['class="portal site"', 'class="portal-nav"', 'id="open-auth"', 'class="portal-hero"', 'id="planos"', 'class="portal-access card" id="acesso"', 'id="main-content" tabindex="-1"', 'mentra-face-hero.webp'])
+  const source = read('platform.mjs') + read('entrada.mjs');
+  for (const hook of ['class="portal site nova-site"', 'class="portal-nav"', 'id="open-auth"', 'class="portal-hero hs"', 'id="planos"', 'class="portal-access card" id="acesso"', 'id="main-content" tabindex="-1"', 'mentra-face-hero.webp'])
     assert.ok(source.includes(hook), hook);
 });
 
