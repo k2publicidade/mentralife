@@ -1,5 +1,6 @@
 // Primeira página do app depois do login: a Mentra, a palavra do dia, os atalhos e o dia da pessoa.
 // Só desenha a tela. Tarefas, agenda e dinheiro usam as mesmas ações do resto do app.
+import {attentionItems} from './insights.mjs';
 const plural=(n,um,varios)=>`${n} ${n===1?um:varios}`;
 const HORAS=[['morning','Manhã'],['afternoon','Tarde'],['night','Noite']];
 let trocar=null;
@@ -29,6 +30,7 @@ export function renderHoje({state,esc,icon,money,month,today,moment,momentOf,jou
  const feitas=state.tasks.filter(t=>t.done&&(!t.dueDate||t.dueDate>=semana)),total=pend.length+feitas.length,pct=total?Math.round(feitas.length/total*100):0;
  const tarefas=[...pend.slice(0,feitas.length&&pend.length>2?2:3)];if(tarefas.length<3)tarefas.push(...feitas.slice(-(3-tarefas.length)));
  const events=state.events.filter(e=>!e.cancelled&&e.date===today).sort((a,b)=>String(a.time||'').localeCompare(String(b.time||'')));
+ const avisos=attentionItems(state,today,{limit:12}),conta=avisos.find(i=>i.id==='bills-overdue')||avisos.find(i=>i.id==='bills-soon');
  const dia=new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(today+'T12:00:00Z'));
  const prazo=t=>t.done||!t.dueDate?esc(t.category||'Pessoal'):(t.dueDate<today?'Atrasada':t.dueDate===today?'Hoje':new Date(t.dueDate+'T12:00:00Z').toLocaleDateString('pt-BR',{day:'numeric',month:'short',timeZone:'UTC'}).replace('.',''))+(t.category?' · '+esc(t.category):'');
  const docs=state.documents.filter(d=>!d.trashed),rec=docs.filter(d=>d.category==='Recibos e comprovantes').length,guard=docs.length-rec;
@@ -52,7 +54,7 @@ export function renderHoje({state,esc,icon,money,month,today,moment,momentOf,jou
    ${total?`<p class="gp-pg"><span><b>${feitas.length}/${total}</b> concluídas</span><small>${pct}%</small></p><div class="gp-bar" style="--p:${pct}%" aria-hidden="true"><i></i></div><ul>${tarefas.map(t=>`<li class="${t.done?'ok':''}"><button type="button" class="gp-ck" role="checkbox" aria-checked="${!!t.done}" aria-label="${t.done?'Reabrir':'Concluir'} ${esc(t.title)}" data-action="toggle-task" data-id="${esc(t.id)}">${t.done?icon('check'):''}</button><div><b>${esc(t.title)}</b><small>${prazo(t)}</small></div><button type="button" class="gp-ed" data-action="edit-task" data-id="${esc(t.id)}" aria-label="Editar ${esc(t.title)}">${icon('edit')}</button></li>`).join('')}</ul>`:'<p class="gp-nada">Nada por aqui ainda. Toque no + e tire uma coisa da cabeça.</p>'}<a class="gp-fim" href="#/vida/tarefas">Todas as tarefas</a></article>
   <article class="gp-ag"><header><div><h3>Minha agenda</h3><p>${events.length?plural(events.length,'compromisso hoje','compromissos hoje'):'Dia livre'}</p></div><button type="button" class="gp-mais" data-action="add-event" aria-label="Adicionar compromisso">${icon('plus')}</button></header>
    <ul>${events.slice(0,3).map(e=>`<li><a href="#/vida/agenda"><time>${esc(e.time||'Hoje')}</time><span><b>${esc(e.title)}</b>${e.duration?`<small>${esc(e.duration)} min</small>`:''}</span></a></li>`).join('')}</ul>${events.length?'':'<p class="gp-nada">Nenhum compromisso hoje. Aproveite o espaço.</p>'}<a class="gp-fim" href="#/vida/agenda">Ver agenda completa</a></article>
-  <article class="gp-di"><header><div><h3>Meu dinheiro</h3><p>Resultado do mês</p></div><i>${icon('wallet')}</i></header><strong>${money(month.net)}</strong><dl><div><dt>Entradas</dt><dd>${money(month.income)}</dd></div><div><dt>Saídas</dt><dd>${money(month.expense)}</dd></div></dl><a class="gp-fim" href="#/dinheiro">Entender minhas finanças</a></article></div></section>
+  <article class="gp-di"><header><div><h3>Meu dinheiro</h3><p>Resultado do mês</p></div><i>${icon('wallet')}</i></header><strong>${money(month.net)}</strong><dl><div><dt>Entradas</dt><dd>${money(month.income)}</dd></div><div><dt>Saídas</dt><dd>${money(month.expense)}</dd></div></dl>${conta?`<a class="gp-ct" href="#/${esc(conta.route)}"><b>${esc(conta.title)}</b>${conta.detail?`<small>${esc(conta.detail)}</small>`:''}</a>`:''}<a class="gp-fim" href="#/dinheiro">Entender minhas finanças</a></article></div></section>
  <section aria-labelledby="gp-4">${topo('Cuide de todas as áreas da sua vida','Tudo tem seu lugar.','gp-4')}<nav class="gp-ar" aria-labelledby="gp-4">${areas.map(([i,k,t,d,r])=>`<a href="#/${r}"><i>${icon(i)}</i><span><small>${k}</small><b>${t}</b><em>${d}</em></span></a>`).join('')}</nav></section>
  ${compartilhar(icon)}
  ${convite(icon)}

@@ -133,3 +133,5 @@ test('produção: navegação completa renderiza cada tela sem alterar os dados 
   assert.equal(saved.get(STORAGE_KEY),before);
  }finally{delete window.mentraPlatform;delete globalThis.mentraProduction;}
 });
+
+test('home shows the bill notice in the money card only when there is one',async()=>{const {renderHoje}=await import('../dist/hoje.mjs');const base={esc:String,icon:()=>'',money,month:{net:0,income:0,expense:0},today:DEMO_DATE,moment:{period:'morning',title:'t',text:'x'},momentOf:()=>null,journey:null,future:false},st=obligations=>({profile:{name:'Ana'},documents:[],events:[],tasks:[],obligations}),bill={id:'o',title:'Conta de luz',kind:'payable',status:'open',cents:10000,amountCents:10000,totalCents:10000,settlements:[],payments:[],dueDate:DEMO_DATE};assert.ok(!renderHoje({...base,state:st([])}).includes('gp-ct'));const source=renderHoje({...base,state:st([bill])});assert.ok(source.includes('class="gp-ct" href="#/dinheiro/compromissos"'));assert.ok(source.includes('Conta de luz vence hoje'));});
