@@ -23,7 +23,7 @@ function seed(){
 }
 function setup(t,flag='on'){
  const DB=integrationDB();t.after(()=>DB.sql.close());
- for(const id of ['a','b']){DB.sql.prepare('INSERT INTO users(id,email,name,password_hash,salt,created_at) VALUES(?,?,?,?,?,?)').run(id,id+'@test.test',id,'fixture','fixture',Date.now());DB.sql.prepare("INSERT INTO subscriptions(user_id,plan,status) VALUES(?,'plus','active')").run(id);DB.sql.prepare('INSERT INTO user_states VALUES(?,?,1,?)').run(id,JSON.stringify(seed()),Date.now());}
+ for(const id of ['a','b']){DB.sql.prepare(`INSERT INTO users(id,email,name,password_hash,salt,created_at,terms_version) VALUES(?,?,?,?,?,?,'9999-12-31.1')`).run(id,id+'@test.test',id,'fixture','fixture',Date.now());DB.sql.prepare("INSERT INTO subscriptions(user_id,plan,status) VALUES(?,'plus','active')").run(id);DB.sql.prepare('INSERT INTO user_states VALUES(?,?,1,?)').run(id,JSON.stringify(seed()),Date.now());}
  return {DB,DEEPSEEK_API_KEY:'synthetic-only',AI_EDIT_ACTIONS:flag};
 }
 // Simula a IA: recebe a lista enviada, escolhe pela descrição e devolve as chamadas.
