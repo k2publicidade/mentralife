@@ -10,7 +10,7 @@
 
 - Plano gratuito: 100 e-mails por dia, 3.000 por mês. Acima disso o envio falha e o log mostra `password_reset_email_failed http_429`.
 - Domínio `mentralife.com`, região São Paulo (`sa-east-1`). Os dados da conta ficam nos Estados Unidos em qualquer região.
-- Registros na GoDaddy: só acrescentar os que a Resend mostrar, em `send` (MX e TXT) e `resend._domainkey` (TXT). Não ligar "Receiving" e não alterar MX, SPF, DKIM ou DMARC que já existem.
+- Registros na GoDaddy: só acrescentar os que a Resend mostrar. Para este domínio são três nomes novos: `resend._domainkey` (TXT), `send` e `rsend` (CNAME). Não ligar "Receiving" e não alterar MX, SPF, DKIM ou DMARC que já existem.
 - `EMAIL_FROM`: `Mentra Life <contato@mentralife.com>`. Chave com permissão só de envio, restrita a esse domínio.
 
 ## Para publicar
