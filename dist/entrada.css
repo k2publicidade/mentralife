@@ -93,3 +93,5 @@
  .portal.site .dv{grid-template-columns:minmax(0,1fr)}.dv summary{font-size:18px}.portal.site .dv p{padding-right:0}.hs-fixo{left:14px;right:14px;bottom:12px;padding:0;background:none;box-shadow:none;transform:translateY(160%)}.hs-fixo.on{transform:none}.hs-fixo span{display:none}.hs-fixo .hs-go{width:100%;min-height:54px;font-size:18px;box-shadow:0 10px 30px #0a1f1859}}
 @media(prefers-reduced-motion:reduce){.hs-fixo{transition:none}}
 .hs,.pk-palco,.pk-fone{overflow:clip}
+/* Tablet em pé: os cartões da direita cabem inteiros */
+@media(min-width:761px) and (max-width:1000px){.hs-note span{padding:0 11px;font-size:13.5px}}

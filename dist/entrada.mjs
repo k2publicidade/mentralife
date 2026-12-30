@@ -20,7 +20,7 @@ const NOTAS=[
  ['Conta de luz vence sexta',2,7,-2,3,-5,['wallet','Finanças','Conta de luz','Está na lista do que vence nesta semana']],
  ['Cadê o contrato?',69,3,62,1,5,['lock','Meus Arquivos','Contrato de aluguel','Guardado, você acha pelo nome']],
  ['Dentista às 15h',-1,41,0,36,4,['calendar','Agenda','Dentista, 15:00','Já está no seu dia']],
- ['Quero abrir um negócio',68,37,52,35,-4,['idea','Impulso','Abrir um negócio','Vira um plano, com um passo de cada vez']],
+ ['Abrir um negócio',68,37,62,35,-4,['idea','Impulso','Abrir um negócio','Vira um plano, com um passo de cada vez']],
  ['Quanto sobrou?',5,74,-2,69,-4,['wallet','Finanças','Sobraram R$ 1.240,00','O que entrou menos o que saiu no mês']],
  ['Presente da mãe',72,71,65,67,5,['check','Tarefas','Comprar o presente da mãe','Anotado em Minha Rotina']]
 ];
