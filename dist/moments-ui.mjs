@@ -10,7 +10,9 @@ export function createMomentsUI(ctx){
  const {getState,setState,save,toast,render,heading,button,link,icon,getRoute}=ctx;
  let paused=false,showAll=false,speaking=false,utterance=null,voiceSequence=0,sharing=false,routeEpoch=0;const preparedCards=new Map(),preparingCards=new Map();
  const settings=()=>normalizeMomentsSettings(getState().moments);
- const selectedPeriod=()=>PERIODS.some(p=>p.id===getRoute().split('/')[1])?getRoute().split('/')[1]:getPeriodAt(new Date());
+ let homePeriod=null; // período tocado na primeira página
+ const selectedPeriod=()=>PERIODS.some(p=>p.id===getRoute().split('/')[1])?getRoute().split('/')[1]:getRoute()==='hoje'&&homePeriod||getPeriodAt(new Date());
+ const homeMoment=(period=null)=>{stopSpeech();homePeriod=PERIODS.some(p=>p.id===period)?period:null;return momentFor(homePeriod||getPeriodAt(new Date()));};
  const momentFor=period=>{const base=getMoment(period);try{const p=personalMoment(period,getState(),new Date());return {...base,...p,attribution:'Paráfrase bíblica · Mentra Life',cardKey:`${base.id}|${p.title}|${p.reference||''}`};}catch{return {...base,personal:null,themeLabel:null,cardKey:base.id};}};
  const currentMoment=()=>momentFor(selectedPeriod());
  const status=text=>{const el=document.querySelector('#moment-status');if(el)el.textContent=text;else toast(text);};
@@ -37,5 +39,5 @@ export function createMomentsUI(ctx){
  function routeChanged(){routeEpoch++;stopSpeech();showAll=paused;}
  if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeech();});
  if(typeof window.addEventListener==='function')window.addEventListener('pagehide',()=>stopSpeech());
- return {renderPage,renderTodayCard,handleClick,handleSubmit,routeChanged,stopSpeech,syncAfterRender};
+ return {homeMoment,renderPage,renderTodayCard,handleClick,handleSubmit,routeChanged,stopSpeech,syncAfterRender};
 }

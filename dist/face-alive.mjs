@@ -171,7 +171,7 @@ function enhance(img) {
   if (!parent || img.offsetWidth < MIN_SIZE) return;
   const id = `mentra-alive-${++counter}`;
   const holder = document.createElement('div');
-  holder.innerHTML = img.closest('.nova-site') ? quadrosMarkup(id) : overlayMarkup(id, img.getAttribute('src'));
+  holder.innerHTML = img.closest('.nova-site,.gp') ? quadrosMarkup(id) : overlayMarkup(id, img.getAttribute('src'));
   const svg = holder.firstElementChild;
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
   img.after(svg);

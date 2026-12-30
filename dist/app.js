@@ -1,7 +1,7 @@
 import {audioMessage,audioAccept,recordVoice} from './chat-audio.mjs';
 import {prepareChatFile,CHAT_FILE_ACCEPT} from './chat-attach.mjs';
 import {saveFile} from './file-save.mjs';
-import {homePanels} from './productivity.mjs';
+import {renderHoje} from './hoje.mjs';
 import {loadPdfFonts} from './pdf.mjs';
 import {createFinanceImportUI} from './finance-import-ui.mjs';
 import {createCalendarConnectUI} from './calendar-connect-ui.mjs';
@@ -33,7 +33,7 @@ const $=s=>document.querySelector(s);
 let state;try{state=JSON.parse(localStorage.getItem(STORAGE_KEY));if(![4,5].includes(state?.version)||!['tasks','events','records','documents','inbox','messages'].every(k=>Array.isArray(state[k]))||!state.profile)state=demoFinanceState();else state=migrateFinanceState(state);}catch{state=demoFinanceState();}
 if(window.mentraPlatform)state=window.mentraPlatform.data;
 const legacyRoute=value=>/^vida\/documentos(\/|$)/.test(value)?'arquivos/documentos'+value.slice(15):value;
-let route=legacyRoute(location.hash.slice(2)||'hoje'),recordFilter='all',docQuery='',docTrash=false,docCategory='Todos',selectedDate=operationDate(),toastTimer,returnFocus=null,handoff=null,captureKind='text',heroMotionPaused=false;
+let route=legacyRoute(location.hash.slice(2)||'hoje'),recordFilter='all',docQuery='',docTrash=false,docCategory='Todos',selectedDate=operationDate(),toastTimer,returnFocus=null,handoff=null,captureKind='text';
 const navs=[['hoje','home','Hoje'],['mentra','spark','Mentra IA'],...(futureEnabled()?[['futuro','path','Mentra Futuro']]:[]),['vida','calendar','Minha Rotina'],['arquivos','lock','Meus Arquivos'],['dinheiro','wallet','Organização Financeira'],['saude','life','Saúde e bem-estar'],['caminhos','idea','Impulso'],['momentos','leaf','Momentos Mentra'],['whatsapp','link',window.mentraPlatform?'Caixa de entrada':'MentraBox']];
 let pendingEvents=null,pendingEventCancel=null,pendingSeriesEdit=null;
 // Leitura do estado da conta aberta para módulos auxiliares (busca, painéis). Somente leitura.
@@ -72,33 +72,8 @@ function render(){
 }
 function taskList(limit=100){const tasks=(window.mentraPlatform?orderedTasks(state.tasks):state.tasks).slice(0,limit);return tasks.length?`<ul class="task-list">${tasks.map(t=>`<li class="task ${t.done?'done':''}"><button class="check-button" role="checkbox" aria-checked="${t.done}" aria-label="${t.done?'Reabrir':'Concluir'} ${esc(t.title)}" data-action="toggle-task" data-id="${t.id}">${t.done?icon('check'):''}</button><div><h3>${esc(t.title)}</h3><span>${esc(t.category)}${window.mentraPlatform&&t.dueDate?' · '+safeDate(t.dueDate):''}</span>${window.mentraPlatform?`<div class="task-options"><button class="text-link" data-action="priority-task" data-id="${esc(t.id)}" aria-pressed="${!!t.priority}" ${t.done?'disabled':''}>${t.priority?'★ Prioridade':'☆ Priorizar'}</button><button class="text-link" data-action="postpone-task" data-id="${esc(t.id)}" ${t.done?'disabled':''}>Adiar</button></div>`:''}</div>${button(icon('edit'),'edit-task','icon-button',`data-id="${t.id}" aria-label="Editar ${esc(t.title)}"`)}</li>`).join('')}</ul>`:empty('Tudo mais leve por aqui.','Adicione uma pequena ação para começar.');}
 function today(){
- const t=financialSummary(state,{month:operationDate().slice(0,7)}),pending=state.tasks.filter(t=>!t.done),next=state.plan?.steps.find(s=>!s.done);
- const active=(Array.isArray(state.journeys)?state.journeys:[]).find(j=>j?.status==='active'&&typeof j.id==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(j.id)),nextAction=active?journeyProgress(active).nextStep:null;
- return `<div class="home-editorial"><div class="home-greeting"><p>Olá, ${esc(state.profile.name)}.</p><span>${new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(operationDate()+'T12:00:00Z'))}</span></div>
- <section class="hero hero-has-mascot ${heroMotionPaused?'motion-paused':''} home-intro" aria-label="Boas-vindas da Mentra">
-  <div class="hero-copy intro-title"><h1>Seu dia,<br>com clareza.</h1></div>
-  <p class="intro-description">Recibos, documentos, dinheiro e novos caminhos. Mais clareza para cuidar do que importa.</p>
-  <div class="intro-actions">${link('Conversar com a Mentra '+icon('arrow'),'mentra','primary light')}<span>${window.mentraPlatform?'Assistente pessoal com IA':'Conversa roteirizada · demonstração'}</span></div>
-  <div class="hero-art hero-mascot" aria-hidden="true"><span class="hero-brain-glow"></span><img class="hero-mascot-image" src="assets/mentra-face-hero.webp" alt="" width="768" height="768" fetchpriority="high" draggable="false"></div>
-  <button class="hero-motion-control" data-action="toggle-hero-motion" aria-pressed="${heroMotionPaused}" aria-label="${heroMotionPaused?'Retomar movimento da Mentra':'Pausar movimento da Mentra'}"><span class="motion-symbol" aria-hidden="true">${heroMotionPaused?'▷':'Ⅱ'}</span> ${heroMotionPaused?'Retomar movimento':'Pausar movimento'}</button>
- </section>
- <nav class="home-action-bar" aria-label="Atalhos principais">${[['edit','Criar recibo','arquivos/documentos/criar'],['lock','Documentos','arquivos/documentos'],['calendar','Agenda','vida/agenda'],['check','Tarefas','vida/tarefas']].map(([i,label,path])=>link(`${icon(i)}<span>${label}</span>${icon('arrow','shortcut-arrow')}`,path,'home-shortcut')).join('')}</nav>
- ${window.mentraPlatform?`<div id="wa-home-slot">${integrationsUI.homeCard()}</div>`:''}
- ${homePanels(state)}
- <section class="home-day" aria-labelledby="home-day-title"><div class="home-section-heading home-day-heading"><div><span class="eyebrow">${window.mentraPlatform?new Date(operationDate()+'T12:00:00Z').toLocaleDateString('pt-BR',{day:'numeric',month:'long',timeZone:'UTC'}):'14 DE OUTUBRO · DIA DE EXEMPLO'}</span><h2 id="home-day-title">Hoje, no seu ritmo.</h2></div>${link('Abrir Minha Rotina '+icon('arrow'),'vida','text-link')}</div><div class="home-day-grid">
- ${section('Seu foco de hoje',`<p class="card-intro">Uma coisa de cada vez.</p>${taskList(3)}<div class="card-bottom"><span>${pending.length} ${pending.length===1?'tarefa pendente':'tarefas pendentes'}</span>${link('Ver todas '+icon('arrow'),'vida/tarefas')}</div>`,button(icon('plus')+' Nova tarefa','add-task','outline small-button'))}
- ${section('Na sua agenda',`<div class="date-label">${icon('calendar')} ${window.mentraPlatform?'Hoje, '+safeDate(operationDate()):'Hoje, 14 de outubro · exemplo'}</div><div class="agenda-mini">${state.events.filter(e=>!e.cancelled&&e.date===operationDate()).sort((a,b)=>String(a.time||'').localeCompare(String(b.time||''))).map(e=>`<div class="agenda-item"><time>${esc(e.time)}</time><div><h3>${esc(e.title)}</h3><span>${e.duration} minutos</span></div></div>`).join('')||'<p class="muted">Um pouco de espaço livre.</p>'}</div>${link('Ver minha agenda '+icon('arrow'),'vida/agenda')}`)}
- </div></section>
- <div class="home-moments">${momentsUI.renderTodayCard()}</div>
- ${futureEnabled()?futureUI.renderHomeCard():''}
- ${healthUI.renderHomeCard()}
- <div class="home-section-heading"><h2>Documentos, dinheiro e projetos</h2></div>
- <div class="home-bento" aria-label="Documentos e dinheiro">
-  <section class="home-documents" data-benefit="documents"><div class="home-document-body"><div><h2>Documentos e recibos</h2><p>Pessoais e da empresa. Encontre o que precisa por nome ou categoria, sem procurar em vários lugares.</p>${link('Abrir documentos '+icon('arrow'),'arquivos/documentos','text-link')}</div><div class="document-still" aria-hidden="true"><div class="document-still-back"></div><div class="document-still-paper"><span>MENTRA LIFE</span><b>Recibo</b><strong>R$ 300,00</strong><i></i><i></i><i></i><small>EXEMPLO FICTÍCIO</small></div><span class="document-still-tag">PDF no seu lugar ${icon('check')}</span></div></div><div class="home-receipt-action" data-benefit="receipts"><div><h3>Precisa fazer um recibo para alguém?</h3><p>Confira os dados, crie o PDF e guarde em Recibos e comprovantes.</p><small>Documento de controle. Não é nota fiscal.</small></div>${link('Criar recibo '+icon('arrow'),'arquivos/documentos/criar','primary')}</div><p class="home-local-note">${window.mentraPlatform?'Biblioteca vinculada à sua conta.':'Biblioteca local de demonstração. Use somente exemplos fictícios.'}</p></section>
-  <section class="home-finance" data-benefit="money"><h2>Dinheiro neste mês</h2><p class="home-finance-caption">RESULTADO DO MÊS · ${window.mentraPlatform?new Date(operationDate()+'T12:00:00Z').toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}):'OUTUBRO · EXEMPLO'}</p><strong class="home-finance-total">${money(t.net)}</strong><p class="home-finance-explainer">Entradas realizadas menos saídas realizadas</p><dl class="home-finance-metrics"><div><dt><span class="finance-sign income">↗</span> Entrou</dt><dd>${money(t.income)}</dd></div><div><dt><span class="finance-sign expense">↘</span> Saiu</dt><dd>${money(t.expense)}</dd></div><div><dt><span class="finance-sign future">◷</span> A receber</dt><dd>${money(t.receivableCents)}</dd></div></dl><p class="home-finance-detail">Contas separadas, entradas e saídas, valores a pagar e receber.</p>${link('Abrir finanças '+icon('arrow'),'dinheiro','outline full')}<small>Controle manual. Sem conexão bancária.</small></section>
- </div>
- <section class="home-impulso" data-benefit="impulso" aria-labelledby="home-impulso-title"><div class="home-impulso-copy"><h2 id="home-impulso-title">Mentra Impulso</h2><p>Trabalho, renda ou um projeto pessoal: transforme ideias em ação, com um plano para ajustar e acompanhar.</p>${link('Conhecer o Impulso '+icon('arrow'),'caminhos','text-link')}</div><div class="home-impulso-paths">${[['01','Começar do zero','Encontre uma direção possível.','discover'],['02','Tirar uma ideia do papel','Organize o primeiro passo.','idea'],['03','Organizar o que já começou','Saiba o que vem agora.','ongoing']].map(([n,title,desc,track])=>link(`<span class="impulso-path-number">${n}</span><span><b>${title}</b><small>${desc}</small></span>${icon('arrow')}`,'caminhos/novo/'+track,'home-impulso-path')).join('')}</div>${active?`<div class="home-path-resume"><span>CONTINUE DE ONDE PAROU</span>${link(esc(nextAction?.title||active.title)+' '+icon('arrow'),'caminhos/plano/'+active.id,'text-link')}</div>`:''}</section>
- <nav class="home-more" aria-label="Outros caminhos"><a href="#/projetos"><span class="round-icon">${icon('idea')}</span><span><small>PROJETOS PESSOAIS E ANTERIORES</small><b>${next?esc(next.title):'Continue de onde parou'}</b></span>${icon('arrow')}</a><a href="#/whatsapp"><span class="round-icon">${icon('link')}</span><span><small>${window.mentraPlatform?'CAIXA DE ENTRADA':'MENTRABOX · DEMONSTRAÇÃO'}</small><b>Uma mensagem. Um lugar certo.</b></span>${icon('arrow')}</a></nav></div>`;
+ const active=(Array.isArray(state.journeys)?state.journeys:[]).find(j=>j?.status==='active'&&typeof j.id==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(j.id));
+ return renderHoje({state,esc,icon,money,today:operationDate(),month:financialSummary(state,{month:operationDate().slice(0,7)}),moment:momentsUI.homeMoment(),momentOf:momentsUI.homeMoment,journey:active?{id:active.id,title:journeyProgress(active).nextStep?.title||active.title}:null,future:futureEnabled()});
 }
 function assistantMessage(text){
  const lines=String(text).replace(/\r\n?/g,'\n')
@@ -242,7 +217,6 @@ document.addEventListener('click',event=>{
  if((action==='open-document'||action==='finance-open-document')&&documentsUI.openDocument(itemId))return;
  if(financeUI.handleClick(action,el.dataset))return;
  if(action==='open-document'&&financeUI.openDocument(itemId))return;
- if(action==='toggle-hero-motion'){heroMotionPaused=!heroMotionPaused;render();$('.hero-motion-control')?.focus({preventScroll:true});}
  else if(action==='add-task')taskModal();
  else if(action==='edit-task')taskModal(state.tasks.find(t=>t.id===itemId));
  else if(action==='toggle-task'){const t=state.tasks.find(t=>t.id===itemId);if(t){t.done=!t.done;if(t.done)t.priority=false;save();render();toast(t.done?'Uma coisa a menos na cabeça.':'Tarefa reaberta.');}}
