@@ -2,6 +2,8 @@
 
 Ferramentas de operação implementadas e ensaiadas com o D1 local. A exportação criptografada e restauração em base isolada preservaram os dados de oito tabelas conferidas, incluindo estado, partes de arquivos e concessões. Integridade SQLite e chaves estrangeiras passaram. Em 05/11/2026 foi realizado também o ensaio remoto descrito abaixo. Retenção, cópia externa e RPO/RTO de produção continuam pendentes.
 
+A cópia automática de todo dia está em [COPIA-DIARIA.md](COPIA-DIARIA.md). Este documento trata da exportação manual e da restauração.
+
 ## Arquivos privados e chave
 
 A chave de recuperação já foi gerada em `.dev.vars.backup` como MENTRA_BACKUP_PASSPHRASE. Não precisa criar outra nem enviá-la no chat. Ela é usada somente pela ferramenta de backup, não pelo Worker. Guarde uma cópia segura fora dos backups e da máquina que os armazena. Perder a chave impede decifrar as cópias existentes.

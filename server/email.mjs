@@ -33,8 +33,8 @@ export function resetEmail({name,token,minutes}){
   html:`<!DOCTYPE html><html lang="pt-BR"><body style="margin:0;background:#f8f6f1;color:#1b3a30;font:16px/1.55 Arial,sans-serif"><div style="max-width:520px;margin:0 auto;padding:32px 20px"><p style="font-size:22px;margin:0 0 20px">Mentra Life</p><p>${esc(intro)}</p><p style="margin:28px 0"><a href="${link}" style="display:inline-block;background:#163d31;color:#ffffff;text-decoration:none;padding:14px 24px;border-radius:999px">Criar nova senha</a></p><p>${limit}</p><p>${ignore}</p><p style="font-size:13px;color:#54685f;margin-top:28px;overflow-wrap:anywhere">Se o botão não abrir, copie este endereço no navegador: ${link}</p><p style="font-size:13px;color:#54685f">${esc(foot)}</p></div></body></html>`};
 }
 
-export async function sendEmail(env,to,message,key){
- let result;try{result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:env.EMAIL_FROM,to:[to],...message,...(env.EMAIL_REPLY_TO?{reply_to:env.EMAIL_REPLY_TO}:{})}),signal:AbortSignal.timeout(15000)});}
+export async function sendEmail(env,to,message,key,timeout=15000){
+ let result;try{result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:env.EMAIL_FROM,to:[to],...message,...(env.EMAIL_REPLY_TO?{reply_to:env.EMAIL_REPLY_TO}:{})}),signal:AbortSignal.timeout(timeout)});}
  catch{return {ok:false,retry:true,error:'sem_conexao'};}
  return {ok:result.ok,retry:result.status===429||result.status>=500||result.status===401||result.status===403,error:'http_'+result.status};
 }
