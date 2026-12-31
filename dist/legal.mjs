@@ -21,8 +21,8 @@ export const LEGAL = {
  termsVersion: '2026-12-30.5',
  aiTermsVersion: '2026-12-30.5', // corrigir, apagar, memória e saúde pela conversa só para quem aceitou esta versão ou mais nova
  termsEffectiveDate: '30 de dezembro de 2026',
- privacyVersion: '2026-12-30.2',
- effectiveDate: '30/12/2026',
+ privacyVersion: '2026-12-31.1',
+ effectiveDate: '31/12/2026',
  minimumAge: 18,
  withdrawalDays: 7,          // CDC, art. 49
  changeNoticeDays: 15,       // aviso antes de mudanças relevantes
@@ -223,7 +223,7 @@ export function privacySections({company=COMPANY}={}){
    ['Vercel','Hospedagem do site','Estados Unidos e rede global'],
    ['DeepSeek','Geração das respostas da Mentra IA e leitura das fotos e PDFs que você anexa (arquivos de PDF escaneado são apagados da DeepSeek logo após a leitura)','China'],
    ['Six7Pay (Paytime)','Processamento do cartão de crédito (verificação, cobranças e renovação automática) e de estornos','Brasil'],
-   ['Resend','Envio de e-mails da conta (nova senha e avisos da assinatura), com seu nome e e-mail','Estados Unidos'],
+   ['Resend','Envio de e-mails da conta (nova senha e avisos da assinatura), com seu nome e e-mail, e transporte das cópias de segurança já criptografadas','Estados Unidos'],
    ['Google','Google Agenda (se conectado) e notificações no Android (Firebase Cloud Messaging)','Estados Unidos'],
    ['Apple','Notificações no iOS (APNs)','Estados Unidos'],
    ['WhatsApp (Meta) e servidor de integração da Mentra','Conversa pelo WhatsApp, se você vincular seu número','Estados Unidos e servidor contratado pela Mentra']

@@ -3,6 +3,7 @@
 // Toda permissão é conferida no Worker; esta tela só organiza as ações.
 import {api,send,subscriptionLabel} from './platform.mjs';
 import {escapeHtml as esc,parseMoney} from './core.mjs';
+import {renderBackup} from './admin-backup.mjs';
 import {adminSession,showAdminLogin,showAdminDenied} from './admin-access.mjs';
 
 const app=document.querySelector('#admin-app'),root=document.querySelector('#admin-content'),status=document.querySelector('#admin-status');
@@ -146,10 +147,11 @@ async function renderOverview(){
    ${[...state.catalog.plans,...Object.keys(LEGACY).filter(id=>i.activeByPlan?.[id]).map(id=>({id,name:LEGACY[id]}))].filter(p=>p.onSale||i.activeByPlan?.[p.id]).map(p=>{const n=i.activeByPlan?.[p.id]||0;return `<div class="am-bar-row"><div><span>${esc(p.name)}</span><b class="num">${fmtNum(n)}</b></div><div class="am-bar"><i style="width:${Math.round(n/activeTotal*100)}%"></i></div></div>`;}).join('')}
    </div></div></section>
    <section class="am-card" aria-labelledby="wa-title"><div class="am-card-head"><h2 id="wa-title">WhatsApp da Mentra</h2></div><div class="am-card-body" id="wa-gateway-body">${skeleton(2,20)}</div></section>
+   <section class="am-card" aria-labelledby="backup-title"><div class="am-card-head"><h2 id="backup-title">Cópia de segurança</h2></div><div class="am-card-body" id="backup-body">${skeleton(2,20)}</div></section>
    <section class="am-card" aria-labelledby="conn-title"><div class="am-card-head"><h2 id="conn-title">Conexões da operação</h2></div><div class="am-card-body"><ul class="am-conn">${conn.map(([name,ok,label])=>`<li><span>${name}</span><span class="am-pill ${ok?'ok':'warn'}">${label}</span></li>`).join('')}</ul><p class="am-small am-muted" style="margin-top:12px">Uso contabilizado em ${esc(d.month)} (UTC). Chave configurada ainda precisa ser validada com o provedor.</p></div></section>
   </div>
  </div>`;
- void renderGateway();
+ void renderGateway();void renderBackup(el.querySelector('#backup-body'),{notice,accessError});
 }
 
 /* ---------- WhatsApp da Mentra (sessão por QR Code) ---------- */
@@ -204,6 +206,7 @@ function describe(item){
  if(item.kind==='payment_refund')return {icon:'card',text:`${who} estornou um pagamento.`};
  if(item.kind==='plan_catalog_updated')return {icon:'tag',text:`${who} atualizou o catálogo de planos.`};
  if(item.kind==='brain_guidance_updated')return {icon:'spark',text:`${who} atualizou as orientações do cérebro da Mentra.`};
+ if(item.kind==='backup_key_updated')return {icon:'key',text:`${who} criou uma chave para as cópias de segurança.`};
  if(item.kind==='feedback_status')return {icon:'chat',text:`${who} alterou a situação de um relato de feedback.`};
  if(item.kind==='whatsapp_gateway_logout')return {icon:'logout',text:`${who} desconectou a sessão do WhatsApp da Mentra.`};
  return {icon:'pulse',text:`${who} realizou uma ação administrativa.`};

@@ -1,13 +1,14 @@
 import {createReadStream,createWriteStream,existsSync,realpathSync,mkdirSync,openSync,readSync,closeSync,writeFileSync,appendFileSync,linkSync,unlinkSync,statSync,readFileSync} from 'node:fs';
 import {resolve,dirname,basename,relative,join,sep,isAbsolute} from 'node:path';
 import {createCipheriv,createDecipheriv,scrypt,randomBytes,randomUUID} from 'node:crypto';
-import {createGzip,createGunzip} from 'node:zlib';
+import {createGzip,createGunzip,gunzipSync} from 'node:zlib';
 import {Transform,Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {parseSecrets} from './readiness.mjs';
+import {BACKUP_MAGIC,openBackup} from '../dist/backup-key.mjs';
 const magic=Buffer.from('MENTRA-D1-BACKUP-1\n'),headerLength=magic.length+16+12,tagLength=16;
 const derive=promisify(scrypt),execute=promisify(execFile);
 const within=(parent,path)=>{const r=relative(parent,path);return r===''||(!r.startsWith('..'+sep)&&r!=='..'&&!isAbsolute(r));};
@@ -31,8 +32,16 @@ export async function encryptBackup(input,output,password,{root=process.cwd(),me
  async function* source(){yield Buffer.from('-- mentra-backup-metadata: '+info+'\n');for await(const chunk of createReadStream(input))yield chunk;}
  try{writeFileSync(partial,header,{flag:'wx',mode:0o600});await pipeline(Readable.from(source()),createGzip(),cipher,createWriteStream(partial,{flags:'a',mode:0o600}));appendFileSync(partial,cipher.getAuthTag());publish(partial,target);return {path:target,bytes:statSync(target).size};}finally{clean(partial);}
 }
+// Cópia diária enviada por e-mail (server/backup.mjs): abre com o código criado em /admin.
+function isDaily(input){const start=Buffer.alloc(BACKUP_MAGIC.length),fd=openSync(input,'r');try{readSync(fd,start,0,start.length,0);}finally{closeSync(fd);}return start.toString('latin1')===BACKUP_MAGIC;}
+async function decryptDaily(input,output,code,{root,maxBytes}){
+ const target=privateOutput(output,{root}),partial=target+'.partial-'+randomUUID();
+ try{const sql=gunzipSync(await openBackup(new Uint8Array(readFileSync(input)),code),{maxOutputLength:maxBytes});writeFileSync(partial,sql,{flag:'wx',mode:0o600});publish(partial,target);return {path:target,bytes:sql.length};}
+ catch{throw Error('Restauração recusada: código incorreto, cópia adulterada/incompleta ou limite de tamanho excedido. Nenhum SQL final foi liberado.');}finally{clean(partial);}
+}
 export async function decryptBackup(input,output,password,{root=process.cwd(),maxBytes=500*1024*1024}={}){
  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>10*1024*1024*1024)throw Error('Limite de restauração inválido.');
+ if(isDaily(input))return decryptDaily(input,output,password,{root,maxBytes});
  const size=statSync(input).size;if(size<headerLength+tagLength+1)throw Error('Backup incompleto ou formato inválido.');
  const header=Buffer.alloc(headerLength),tag=Buffer.alloc(tagLength),fd=openSync(input,'r');try{readSync(fd,header,0,header.length,0);readSync(fd,tag,0,tag.length,size-tagLength);}finally{closeSync(fd);}
  if(!header.subarray(0,magic.length).equals(magic))throw Error('Formato de backup inválido.');

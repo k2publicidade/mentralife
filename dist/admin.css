@@ -343,3 +343,13 @@ a.am-kpi:hover{border-color:var(--am-line-2);box-shadow:0 1px 2px rgba(16,47,38,
 .am[data-state="ready"]~.company-line{display:none}
 .am-plan .am-check{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:44px}
 .am-plan .am-check input{width:20px;height:20px;min-height:0;margin:0;flex:0 0 20px}
+
+/* Cópia de segurança */
+.am-backup-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.am-backup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.am-backup-code{margin:10px 0;font:600 17px/1.7 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;padding:12px 14px;border-radius:10px;background:var(--am-surface-2);user-select:all;overflow-wrap:anywhere}
+.am-backup-input{width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--am-line-2);background:var(--am-surface);font:inherit;color:var(--am-ink)}
+#backup-body form{display:grid;gap:12px;margin-top:14px;justify-items:start}
+#backup-body form[hidden]{display:none}
+#backup-body form .am-field{width:100%}
+#backup-body>.am-small{margin:10px 0 0}
